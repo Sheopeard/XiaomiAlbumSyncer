@@ -223,9 +223,11 @@ class CrontabService(private val sql: KSqlClient) {
         }
     }
 
-    fun mirrorDownloadHistory(crontabId: Long): List<CrontabHistoryDetail> =
-        sql.executeQuery(CrontabHistoryDetail::class) {
+    fun mirrorDownloadHistory(crontabId: Long, albumIds: Collection<Long>): List<CrontabHistoryDetail> {
+        if (albumIds.isEmpty()) return emptyList()
+        return sql.executeQuery(CrontabHistoryDetail::class) {
             where(table.crontabHistory.crontabId eq crontabId)
+            where(table.asset.albumId valueIn albumIds)
             where(table.downloadCompleted eq true)
             select(table.fetchBy {
                 filePath()
@@ -236,6 +238,7 @@ class CrontabService(private val sql: KSqlClient) {
                 }
             })
         }
+    }
 
     fun finishCrontabHistoryFetchedAllAssets(crontabHistory: CrontabHistory) {
         sql.executeUpdate(CrontabHistory::class) {

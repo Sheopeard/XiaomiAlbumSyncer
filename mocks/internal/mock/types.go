@@ -26,6 +26,11 @@ type GalleryAlbumSpec struct {
 	Assets         []GalleryAssetSpec `json:"assets,omitempty"`
 	Generate       *GeneratorSpec     `json:"generate,omitempty"`
 	AlbumFullCount *int               `json:"albumFullCount,omitempty"`
+	MediaCount     *int               `json:"mediaCount,omitempty"`
+}
+
+type GalleryScanSpec struct {
+	OmitIDs []int64 `json:"omitIds,omitempty"`
 }
 
 type GalleryAssetSpec struct {
@@ -89,6 +94,7 @@ type MutationOperation struct {
 	Count       int                `json:"count,omitempty"`
 	Template    json.RawMessage    `json:"template,omitempty"`
 	IDs         []int64            `json:"ids,omitempty"`
+	Scans       []GalleryScanSpec  `json:"scans,omitempty"`
 	Selection   string             `json:"selection,omitempty"`
 	Code        int                `json:"code,omitempty"`
 	Retriable   bool               `json:"retriable,omitempty"`
@@ -141,6 +147,7 @@ type GalleryAlbum struct {
 	Assets         map[int64]*GalleryAsset
 	Changes        []*AlbumChange
 	AlbumFullCount *int
+	MediaCount     *int
 }
 
 type Account struct {

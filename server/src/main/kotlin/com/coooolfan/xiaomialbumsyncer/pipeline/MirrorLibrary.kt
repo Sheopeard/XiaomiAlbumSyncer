@@ -60,6 +60,7 @@ internal class MirrorLibrary(targetPath: String, taskId: Long) {
                 !relative.fileName.toString().startsWith("${record.asset.id}_")
             ) continue
             if (records.any { it.asset.id != record.asset.id } || !includes(config, record.asset.type)) continue
+            val albumKeys = inventory.albumRemoteKeys[record.asset.album.id] ?: continue
 
             val archived = quarantine.resolve(relative)
             checkDirectories(path.parent)
@@ -68,7 +69,7 @@ internal class MirrorLibrary(targetPath: String, taskId: Long) {
             val quarantined = regularFile(archived)
             if (present && quarantined) {
                 conflicts.add(relative)
-            } else if (present && record.asset.remoteKey !in inventory.remoteKeys) {
+            } else if (present && record.asset.remoteKey !in albumKeys) {
                 if (!preview) move(path, archived)
                 archivedFiles.add(relative)
             } else if (quarantined && record.asset.id in inventory.assetIds) {

@@ -100,7 +100,8 @@ func buildRuntime(s Scenario) (*runtimeData, error) {
 				return nil, fmt.Errorf("duplicate albumId %d for %s", albumSpec.AlbumID, account.UserID)
 			}
 			album := &GalleryAlbum{AlbumID: albumSpec.AlbumID, Name: albumSpec.Name, LastUpdateTime: albumSpec.LastUpdateTime, Assets: map[int64]*GalleryAsset{}}
-			album.AlbumFullCount = albumSpec.AlbumFullCount
+			album.AlbumFullCount = cloneIntPtr(albumSpec.AlbumFullCount)
+			album.MediaCount = cloneIntPtr(albumSpec.MediaCount)
 			if album.Name == "" {
 				album.Name = fmt.Sprintf("Album %d", album.AlbumID)
 			}

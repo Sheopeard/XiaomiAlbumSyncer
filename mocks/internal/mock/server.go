@@ -112,7 +112,11 @@ func (s *Server) albumList(w http.ResponseWriter, r *http.Request) {
 	if start < len(ids) {
 		for _, id := range ids[start:end] {
 			album := account.GalleryAlbums[id]
-			albums = append(albums, map[string]any{"albumId": album.AlbumID, "name": album.Name, "mediaCount": len(album.Assets), "lastUpdateTime": album.LastUpdateTime})
+			mediaCount := len(album.Assets)
+			if album.MediaCount != nil {
+				mediaCount = *album.MediaCount
+			}
+			albums = append(albums, map[string]any{"albumId": album.AlbumID, "name": album.Name, "mediaCount": mediaCount, "lastUpdateTime": album.LastUpdateTime})
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"albums": albums, "isLastPage": end >= len(ids)}})
@@ -148,6 +152,19 @@ func (s *Server) galleryList(w http.ResponseWriter, r *http.Request) {
 		for _, asset := range assets {
 			day := time.UnixMilli(asset.DateTaken).UTC().Format("20060102")
 			if day >= startDate && day <= endDate {
+				filtered = append(filtered, asset)
+			}
+		}
+		assets = filtered
+	}
+	if scan, ok := s.state.nextGalleryScan(albumID, page); ok && len(scan.OmitIDs) > 0 {
+		omit := make(map[int64]struct{}, len(scan.OmitIDs))
+		for _, id := range scan.OmitIDs {
+			omit[id] = struct{}{}
+		}
+		filtered := assets[:0]
+		for _, asset := range assets {
+			if _, omitted := omit[asset.ID]; !omitted {
 				filtered = append(filtered, asset)
 			}
 		}

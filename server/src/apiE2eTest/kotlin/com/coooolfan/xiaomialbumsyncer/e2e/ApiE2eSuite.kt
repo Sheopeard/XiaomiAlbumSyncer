@@ -1131,6 +1131,200 @@ class ApiE2eSuite {
         mock.mutate(mapOf("operations" to listOf(mapOf(
             "op" to "deleteAlbum", "userId" to "mock-user", "albumId" to unrelatedAlbumId,
         ))))
+
+        executeMirrorHighSnapshotRegressionWorkflow(api, mock, workDir, accountId, baseConfig)
+    }
+
+    /**
+     * 复现小米云删除后 /gallery/album/full 的 totalImageCount 滞后高于实际清单的场景（56 -> 51，totalImageCount=55），
+     * 验证计数冲突时的二次只读核对、预演候选、正式隔离、云端恢复，以及不一致/缺页时阻止隔离。
+     */
+    private fun executeMirrorHighSnapshotRegressionWorkflow(
+        api: ApiClient,
+        mock: MockXiaomiApiServer,
+        workDir: Path,
+        accountId: Long,
+        baseConfig: Map<String, Any?>,
+    ) {
+        val target = workDir.resolve("mirror-high-snapshot")
+        val remoteAlbumId = 31
+        val initialSpecs = (5001L..5056L).map { id ->
+            mapOf(
+                "id" to id,
+                "type" to "image",
+                "fileName" to "shot_$id.jpg",
+                "dateTaken" to 1714651200000L + (id - 5000L) * 1000L,
+                "size" to mock.mediaBytes.size,
+                "sha1Mode" to "exact",
+                "contentPattern" to "xiaomi-album-syncer-api-e2e\n",
+            )
+        }
+        fun mutate(op: String, fields: Map<String, Any>) = mock.mutate(
+            mapOf("operations" to listOf(mapOf("op" to op, "userId" to "mock-user", "albumId" to remoteAlbumId) + fields))
+        )
+
+        mutate("createAlbum", mapOf("album" to mapOf("albumId" to remoteAlbumId, "name" to "Screenshots Mirror E2E")))
+        mutate("addAssets", mapOf("assets" to initialSpecs))
+
+        val albums = api.json(api.get("/api/album/latest/$accountId").expect(200))
+        val albumId = findAlbumId(albums, remoteAlbumId.toString())
+        val config = baseConfig + mapOf("targetPath" to target.toString(), "notify" to false)
+        val task = api.json(api.post("/api/crontab", mapOf(
+            "name" to "Xiaomi mirror high-snapshot regression",
+            "description" to "mediaCount=51, totalImageCount=55 regression",
+            "enabled" to false,
+            "syncMode" to "MIRROR_PREVIEW",
+            "config" to config,
+            "accountId" to accountId,
+            "albumIds" to listOf(albumId),
+        )).expect(200))
+        val taskId = task.path("id").asLong()
+
+        fun execute(after: Long? = null): Long {
+            api.post("/api/crontab/$taskId/executions").expect(200)
+            return awaitCompletedHistory(api, taskId, after)
+        }
+
+        val baselineHistory = execute()
+        val baselineDetails = api.json(
+            api.get("/api/crontab/history/$baselineHistory/details?pageIndex=0&pageSize=100").expect(200)
+        )
+        assertEquals(56, baselineDetails.path("totalRowCount").asInt())
+
+        val root = target.resolve("xas-mirror-$taskId")
+        val photos = root.resolve("photos/$albumId")
+        val quarantineDir = root.resolve(".quarantine/$albumId")
+        val liveFiles = (5001L..5056L).associateWith { remoteId ->
+            Files.list(photos).use { entries ->
+                entries.filter { it.fileName.toString().endsWith("_shot_$remoteId.jpg") }.findFirst().orElseThrow()
+            }
+        }
+        val quarantinedFiles = liveFiles.mapValues { (_, path) -> quarantineDir.resolve(path.fileName) }
+        val unmanaged = photos.resolve("interleaved-local-file.jpg")
+        Files.writeString(unmanaged, "local")
+
+        val deletedIds = listOf(5052L, 5053L, 5054L, 5055L, 5056L)
+        val deletedSpecs = initialSpecs.filter { (it["id"] as Long) in deletedIds }
+        val keptIds = (5001L..5051L).toList()
+
+        mock.mutate(mapOf("operations" to listOf(
+            mapOf("op" to "deleteAssets", "userId" to "mock-user", "albumId" to remoteAlbumId, "ids" to deletedIds),
+            mapOf(
+                "op" to "updateAlbum",
+                "userId" to "mock-user",
+                "albumId" to remoteAlbumId,
+                "album" to mapOf("albumId" to remoteAlbumId, "name" to "Screenshots Mirror E2E", "albumFullCount" to 55),
+            ),
+        )))
+
+        // 1. 预演：0 新下载，触发二次只读核对，准确列出 5 个隔离候选，本地 56 项文件全部保持原位
+        val galleriesBeforePreview = mock.routeCount("/gallery/user/galleries")
+        val previewHistory = execute(baselineHistory)
+        assertEquals(
+            0,
+            api.json(api.get("/api/crontab/history/$previewHistory/details?pageIndex=0&pageSize=10").expect(200))
+                .path("totalRowCount").asInt(),
+        )
+        assertTrue(mock.routeCount("/gallery/user/galleries") >= galleriesBeforePreview + 2, "计数冲突时应执行二次只读枚举")
+        val statusText = Files.readString(root.resolve("mirror-status.txt"))
+        assertTrue(statusText.contains("mode=preview"), statusText)
+        deletedIds.forEach { id ->
+            val rel = Path.of(albumId.toString()).resolve(liveFiles.getValue(id).fileName).toString()
+            assertTrue(statusText.contains("quarantine $rel"), "预演清单缺少 $rel: $statusText")
+        }
+        keptIds.forEach { id ->
+            val rel = Path.of(albumId.toString()).resolve(liveFiles.getValue(id).fileName).toString()
+            assertFalse(statusText.contains("quarantine $rel"), "保留资产不应出现在隔离清单中: $rel")
+        }
+        liveFiles.values.forEach { assertTrue(Files.isRegularFile(it)) }
+        quarantinedFiles.values.forEach { assertFalse(Files.exists(it)) }
+
+        // 2. 正式镜像：0 新下载，恰好移动 5 个已删除副本到 .quarantine，其余 51 项与本地未托管文件不动
+        api.put("/api/crontab/$taskId", mapOf("syncMode" to "MIRROR")).expect(200)
+        val mirrorHistory = execute(previewHistory)
+        assertEquals(
+            0,
+            api.json(api.get("/api/crontab/history/$mirrorHistory/details?pageIndex=0&pageSize=10").expect(200))
+                .path("totalRowCount").asInt(),
+        )
+        deletedIds.forEach { id ->
+            assertFalse(Files.exists(liveFiles.getValue(id)), "已删文件应移出 photos: $id")
+            assertArrayEquals(mock.mediaBytes, Files.readAllBytes(quarantinedFiles.getValue(id)))
+        }
+        keptIds.forEach { id -> assertTrue(Files.isRegularFile(liveFiles.getValue(id))) }
+        assertEquals("local", Files.readString(unmanaged))
+
+        // 3. 云端恢复后（即使快照计数仍停留在 55），从 .quarantine 本地恢复且不重复下载
+        val ossBeforeRestore = mock.routePrefixCount("/mock/oss/5052")
+        mutate("restoreAssets", mapOf("assets" to deletedSpecs))
+        val restoreHistory = execute(mirrorHistory)
+        liveFiles.values.forEach { assertArrayEquals(mock.mediaBytes, Files.readAllBytes(it)) }
+        quarantinedFiles.values.forEach { assertFalse(Files.exists(it)) }
+        assertEquals(ossBeforeRestore, mock.routePrefixCount("/mock/oss/5052"))
+
+        // 4. 两轮集合不一致（首轮缺 5051，二轮缺 5052）：任务中止，56 个本地文件全部保持原位
+        mock.mutate(mapOf("operations" to listOf(
+            mapOf("op" to "deleteAssets", "userId" to "mock-user", "albumId" to remoteAlbumId, "ids" to listOf(5053L, 5054L, 5055L, 5056L)),
+            mapOf(
+                "op" to "updateAlbum",
+                "userId" to "mock-user",
+                "albumId" to remoteAlbumId,
+                "album" to mapOf(
+                    "albumId" to remoteAlbumId,
+                    "name" to "Screenshots Mirror E2E",
+                    "mediaCount" to 51,
+                    "albumFullCount" to 55,
+                ),
+            ),
+            mapOf(
+                "op" to "setGalleryScans",
+                "userId" to "mock-user",
+                "albumId" to remoteAlbumId,
+                "scans" to listOf(
+                    mapOf("omitIds" to listOf(5051L)),
+                    mapOf("omitIds" to listOf(5052L)),
+                ),
+            ),
+        )))
+        api.post("/api/crontab/$taskId/executions").expect(200)
+        val inconsistentHistory = awaitAbortedHistory(api, taskId, restoreHistory)
+        liveFiles.values.forEach { assertTrue(Files.isRegularFile(it)) }
+        quarantinedFiles.values.forEach { assertFalse(Files.exists(it)) }
+
+        // 5. 清单不完整（mediaCount=51 但只返回 50 项）：任务中止，已有文件保持原位
+        mutate("setGalleryScans", mapOf("scans" to listOf(mapOf("omitIds" to listOf(5050L, 5051L)))))
+        api.post("/api/crontab/$taskId/executions").expect(200)
+        awaitAbortedHistory(api, taskId, inconsistentHistory)
+        liveFiles.values.forEach { assertTrue(Files.isRegularFile(it)) }
+        quarantinedFiles.values.forEach { assertFalse(Files.exists(it)) }
+        assertEquals("local", Files.readString(unmanaged))
+
+        api.delete("/api/crontab/$taskId").expect(200)
+        mutate("deleteAlbum", emptyMap())
+    }
+
+    private fun awaitAbortedHistory(api: ApiClient, crontabId: Long, afterHistoryId: Long): Long {
+        val deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos()
+        var abortedHistoryId: Long? = null
+        while (System.nanoTime() < deadline) {
+            val crontabs = api.json(api.get("/api/crontab").expect(200))
+            val crontab = crontabs.firstOrNull { it.path("id").asLong() == crontabId }
+            val history = crontab?.path("histories")?.firstOrNull { it.path("id").asLong() > afterHistoryId }
+            val current = api.json(api.post("/api/crontab/$crontabId/current").expect(200))
+            val ts = current.path("ts")
+            val stopped = ts.isMissingNode || ts.isNull || ts.asText().isBlank()
+            if (history != null && stopped) {
+                abortedHistoryId = history.path("id").asLong()
+                val endTime = history.path("endTime")
+                assertTrue(
+                    endTime.isMissingNode || endTime.isNull || endTime.asText().isBlank(),
+                    "异常中止的任务不应写入 endTime: $history",
+                )
+                break
+            }
+            Thread.sleep(100)
+        }
+        return abortedHistoryId ?: error("等待定时任务异常中止超时")
     }
 
     private fun awaitCompletedHistory(api: ApiClient, crontabId: Long, afterHistoryId: Long? = null): Long {

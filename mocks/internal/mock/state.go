@@ -13,12 +13,14 @@ import (
 var ErrRevisionConflict = errors.New("revision conflict")
 
 type State struct {
-	mu       sync.RWMutex
-	scenario Scenario
-	data     *runtimeData
-	revision int64
-	network  NetworkProfile
-	stats    *Stats
+	mu           sync.RWMutex
+	scenario     Scenario
+	data         *runtimeData
+	revision     int64
+	network      NetworkProfile
+	stats        *Stats
+	galleryScans map[int64][]GalleryScanSpec
+	activeScans  map[int64]GalleryScanSpec
 }
 
 func NewState(scenario Scenario) (*State, error) {
@@ -27,7 +29,15 @@ func NewState(scenario Scenario) (*State, error) {
 		return nil, err
 	}
 	network := normalizeNetwork(scenario.Network)
-	return &State{scenario: scenario, data: data, revision: 1, network: network, stats: NewStats()}, nil
+	return &State{
+		scenario:     scenario,
+		data:         data,
+		revision:     1,
+		network:      network,
+		stats:        NewStats(),
+		galleryScans: map[int64][]GalleryScanSpec{},
+		activeScans:  map[int64]GalleryScanSpec{},
+	}, nil
 }
 
 func (s *State) Reset(seed *int64) error {
@@ -46,6 +56,8 @@ func (s *State) Reset(seed *int64) error {
 	s.network = normalizeNetwork(scenario.Network)
 	s.revision++
 	s.stats.Reset()
+	s.galleryScans = map[int64][]GalleryScanSpec{}
+	s.activeScans = map[int64]GalleryScanSpec{}
 	return nil
 }
 
@@ -187,6 +199,28 @@ func paginate[T any](items []T, page, pageSize int) []T {
 	return items[start:end]
 }
 
+func (s *State) nextGalleryScan(albumID int64, page int) (GalleryScanSpec, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if page == 0 {
+		queue := s.galleryScans[albumID]
+		if len(queue) == 0 {
+			delete(s.activeScans, albumID)
+			return GalleryScanSpec{}, false
+		}
+		scan := queue[0]
+		if len(queue) == 1 {
+			delete(s.galleryScans, albumID)
+		} else {
+			s.galleryScans[albumID] = queue[1:]
+		}
+		s.activeScans[albumID] = scan
+		return scan, true
+	}
+	scan, ok := s.activeScans[albumID]
+	return scan, ok
+}
+
 func (s *State) Mutate(request MutationRequest) (MutationResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -205,6 +239,24 @@ func (s *State) Mutate(request MutationRequest) (MutationResult, error) {
 		}
 		affected = append(affected, ids...)
 		copyData.Clock += 1000
+	}
+	for _, operation := range request.Operations {
+		switch operation.Op {
+		case "setGalleryScans":
+			if len(operation.Scans) == 0 {
+				delete(s.galleryScans, operation.AlbumID)
+			} else {
+				scans := make([]GalleryScanSpec, len(operation.Scans))
+				for i, scan := range operation.Scans {
+					scans[i] = GalleryScanSpec{OmitIDs: slices.Clone(scan.OmitIDs)}
+				}
+				s.galleryScans[operation.AlbumID] = scans
+			}
+			delete(s.activeScans, operation.AlbumID)
+		case "deleteAlbum":
+			delete(s.galleryScans, operation.AlbumID)
+			delete(s.activeScans, operation.AlbumID)
+		}
 	}
 	s.data = copyData
 	s.revision++
@@ -228,7 +280,8 @@ func applyMutation(data *runtimeData, seed int64, op MutationOperation) ([]int64
 			return nil, fmt.Errorf("album %d already exists", op.Album.AlbumID)
 		}
 		account.GalleryAlbums[op.Album.AlbumID] = &GalleryAlbum{AlbumID: op.Album.AlbumID, Name: op.Album.Name, LastUpdateTime: data.Clock, Assets: map[int64]*GalleryAsset{}}
-		account.GalleryAlbums[op.Album.AlbumID].AlbumFullCount = op.Album.AlbumFullCount
+		account.GalleryAlbums[op.Album.AlbumID].AlbumFullCount = cloneIntPtr(op.Album.AlbumFullCount)
+		account.GalleryAlbums[op.Album.AlbumID].MediaCount = cloneIntPtr(op.Album.MediaCount)
 		return []int64{op.Album.AlbumID}, nil
 	case "updateAlbum":
 		album := account.GalleryAlbums[op.AlbumID]
@@ -238,7 +291,18 @@ func applyMutation(data *runtimeData, seed int64, op MutationOperation) ([]int64
 		if op.Album.Name != "" {
 			album.Name = op.Album.Name
 		}
+		if op.Album.AlbumFullCount != nil {
+			album.AlbumFullCount = cloneIntPtr(op.Album.AlbumFullCount)
+		}
+		if op.Album.MediaCount != nil {
+			album.MediaCount = cloneIntPtr(op.Album.MediaCount)
+		}
 		album.LastUpdateTime = data.Clock
+		return []int64{op.AlbumID}, nil
+	case "setGalleryScans":
+		if account.GalleryAlbums[op.AlbumID] == nil {
+			return nil, fmt.Errorf("album %d not found", op.AlbumID)
+		}
 		return []int64{op.AlbumID}, nil
 	case "deleteAlbum":
 		album := account.GalleryAlbums[op.AlbumID]
@@ -670,7 +734,8 @@ func cloneAccount(account *Account) *Account {
 	copyAccount := &Account{UserID: account.UserID, PassToken: account.PassToken, ServiceToken: account.ServiceToken, GalleryAlbums: map[int64]*GalleryAlbum{}, Recordings: map[int64]*Recording{}}
 	for id, album := range account.GalleryAlbums {
 		copyAlbum := &GalleryAlbum{AlbumID: album.AlbumID, Name: album.Name, LastUpdateTime: album.LastUpdateTime, Assets: map[int64]*GalleryAsset{}}
-		copyAlbum.AlbumFullCount = album.AlbumFullCount
+		copyAlbum.AlbumFullCount = cloneIntPtr(album.AlbumFullCount)
+		copyAlbum.MediaCount = cloneIntPtr(album.MediaCount)
 		for assetID, asset := range album.Assets {
 			value := *asset
 			copyAlbum.Assets[assetID] = &value
@@ -723,6 +788,14 @@ func sortedRecordings(items map[int64]*Recording) []*Recording {
 		return result[i].CreateTime > result[j].CreateTime
 	})
 	return result
+}
+
+func cloneIntPtr(value *int) *int {
+	if value == nil {
+		return nil
+	}
+	copied := *value
+	return &copied
 }
 
 func reverse[T any](values []T) {

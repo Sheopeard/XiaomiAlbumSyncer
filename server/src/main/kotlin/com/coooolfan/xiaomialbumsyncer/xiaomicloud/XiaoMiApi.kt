@@ -122,6 +122,9 @@ class XiaoMiApi(private val tokenManager: TokenManager) {
                 responseTree.throwIfBizError()
                 check(assetArrayJson.isArray && lastPage.isBoolean) { "镜像扫描返回了不完整的相册分页" }
                 check(lastPage.asBoolean() || !assetArrayJson.isEmpty) { "镜像扫描遇到空的非末页" }
+                assetArrayJson.forEach {
+                    check(it.path("id").asLong(-1) > 0) { "镜像扫描返回了无效的资产 ID" }
+                }
             }
 
             log.info("解析用户 ${album.accountId} 的相册 ${album.name} ID=${album.remoteKey}${if (day != null) " day=$day" else ""} 第 ${pageNum + 1} 页数据，此页共 ${assetArrayJson.size()} 个资源")

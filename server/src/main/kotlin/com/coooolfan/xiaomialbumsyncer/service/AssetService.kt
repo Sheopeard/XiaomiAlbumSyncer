@@ -217,38 +217,65 @@ class AssetService(private val sql: KSqlClient, private val api: XiaoMiApi, priv
         val before = fetchMirrorSnapshot(crontab.accountId, selectedIds)
 
         val assetIds = mutableSetOf<Long>()
-        val remoteKeys = mutableSetOf<String>()
+        val albumRemoteKeys = mutableMapOf<Long, Set<String>>()
         for (album in albums) {
             val snapshot = before.getValue(album.remoteKey.toLong())
-            // 详情包含全部媒体。采用较大计数，避免较小的计数把缺页误判成完整扫描。
-            val snapshotCount = snapshot.syncInfo.totalImageCount
-            val expectedCount = maxOf(snapshot.mediaCount, snapshotCount)
-            if (snapshot.mediaCount != snapshotCount) {
-                log.info("镜像相册 {} 媒体数 {}，快照计数 {}，校验数量 {}",
-                    album.name, snapshot.mediaCount, snapshotCount, expectedCount)
+            if (snapshot.hasCountConflict) {
+                log.info(
+                    "镜像相册 {} 媒体数 {} 与快照计数 {} 不一致，将以媒体数 {} 校验并在隔离前执行二次只读核对",
+                    album.name, snapshot.mediaCount, snapshot.syncInfo.totalImageCount, snapshot.mediaCount
+                )
             }
-            val albumKeys = mutableSetOf<String>()
-            val count = api.fetchAssetsByAlbumId(album, verifyComplete = true) { assets ->
-                check(assets.all { it.remoteKey != "0" && albumKeys.add(it.remoteKey) }) {
-                    "镜像扫描返回了重复或无效的资产记录"
-                }
-                check(albumKeys.size.toLong() <= expectedCount) {
-                    "相册 ${album.name} 已扫描 ${albumKeys.size} 项，超过云端计数 $expectedCount，镜像操作已暂停"
-                }
+            albumRemoteKeys[album.id] = scanMirrorAlbum(album, snapshot.mediaCount) { assets ->
                 media.saveAssets(assets).mapTo(assetIds) { it.id }
             }
-            check(count == expectedCount) {
-                "相册 ${album.name} 扫描到 $count 项，云端计数为 $expectedCount，镜像操作已暂停"
-            }
-            remoteKeys.addAll(albumKeys)
         }
         check(fetchMirrorSnapshot(crontab.accountId, selectedIds) == before) { "相册内容在扫描期间发生变化，镜像操作已暂停" }
-        return MirrorInventory(assetIds, remoteKeys, before)
+        return MirrorInventory(assetIds, albumRemoteKeys, albums, before)
     }
 
     fun verifyMirrorInventory(accountId: Long, inventory: MirrorInventory) {
         val selected = fetchMirrorSnapshot(accountId, inventory.albumSnapshot.keys)
         check(selected == inventory.albumSnapshot) { "相册内容在下载期间发生变化，镜像操作已暂停" }
+
+        val conflictedAlbums = inventory.albums.filter {
+            inventory.albumSnapshot.getValue(it.remoteKey.toLong()).hasCountConflict
+        }
+        if (conflictedAlbums.isEmpty()) return
+
+        for (album in conflictedAlbums) {
+            val snapshot = inventory.albumSnapshot.getValue(album.remoteKey.toLong())
+            val secondKeys = scanMirrorAlbum(album, snapshot.mediaCount)
+            check(secondKeys == inventory.albumRemoteKeys.getValue(album.id)) {
+                "相册 ${album.name} 两轮镜像清单不一致，镜像操作已暂停"
+            }
+        }
+        check(fetchMirrorSnapshot(accountId, inventory.albumSnapshot.keys) == inventory.albumSnapshot) {
+            "相册内容在二次核对期间发生变化，镜像操作已暂停"
+        }
+    }
+
+    private fun scanMirrorAlbum(
+        album: Album,
+        expectedCount: Long,
+        onPage: (List<Asset>) -> Unit = {},
+    ): Set<String> {
+        val albumKeys = mutableSetOf<String>()
+        val count = api.fetchAssetsByAlbumId(album, verifyComplete = true) { assets ->
+            check(assets.all {
+                it.remoteKey.toLongOrNull().let { id -> id != null && id > 0 } && albumKeys.add(it.remoteKey)
+            }) {
+                "镜像扫描返回了重复或无效的资产记录"
+            }
+            check(albumKeys.size.toLong() <= expectedCount) {
+                "相册 ${album.name} 已扫描 ${albumKeys.size} 项，超过云端计数 $expectedCount，镜像操作已暂停"
+            }
+            onPage(assets)
+        }
+        check(count == expectedCount && albumKeys.size.toLong() == expectedCount) {
+            "相册 ${album.name} 扫描到 $count 项，云端计数为 $expectedCount，镜像操作已暂停"
+        }
+        return albumKeys
     }
 
     private fun fetchMirrorSnapshot(accountId: Long, selectedIds: Set<Long>): Map<Long, MirrorAlbumSnapshot> {
@@ -368,8 +395,12 @@ class AssetService(private val sql: KSqlClient, private val api: XiaoMiApi, priv
 
 data class MirrorInventory(
     val assetIds: Set<Long>,
-    val remoteKeys: Set<String>,
+    val albumRemoteKeys: Map<Long, Set<String>>,
+    val albums: List<Album>,
     val albumSnapshot: Map<Long, MirrorAlbumSnapshot>,
 )
 
-data class MirrorAlbumSnapshot(val syncInfo: AlbumSyncInfo, val mediaCount: Long)
+data class MirrorAlbumSnapshot(val syncInfo: AlbumSyncInfo, val mediaCount: Long) {
+    val hasCountConflict: Boolean
+        get() = mediaCount != syncInfo.totalImageCount
+}

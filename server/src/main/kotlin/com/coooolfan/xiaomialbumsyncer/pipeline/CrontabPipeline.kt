@@ -89,7 +89,7 @@ class CrontabPipeline(
 
         val systemConfig = systemConfigService.getConfig(NORMAL_SYSTEM_CONFIG)
         val completedPaths = if (mirror != null) {
-            crontabService.mirrorDownloadHistory(crontab.id).mapTo(mutableSetOf()) { it.filePath }
+            crontabService.mirrorDownloadHistory(crontab.id, crontab.albumIds).mapTo(mutableSetOf()) { it.filePath }
         } else emptySet()
 
         var total = 0
@@ -153,7 +153,12 @@ class CrontabPipeline(
         if (mirror != null && inventory != null && success == total) {
             assetService.verifyMirrorInventory(crontab.accountId, inventory)
             val preview = crontab.syncMode == CrontabSyncMode.MIRROR_PREVIEW
-            val report = mirror.reconcile(inventory, crontabService.mirrorDownloadHistory(crontab.id), crontab.config, preview)
+            val report = mirror.reconcile(
+                inventory,
+                crontabService.mirrorDownloadHistory(crontab.id, crontab.albumIds),
+                crontab.config,
+                preview
+            )
             log.info("镜像任务 {} preview={} 隔离 {} 恢复 {} 冲突 {}", crontab.id, preview,
                 report.quarantine.size, report.restore.size, report.conflicts.size)
         }
