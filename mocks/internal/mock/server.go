@@ -157,18 +157,24 @@ func (s *Server) galleryList(w http.ResponseWriter, r *http.Request) {
 		}
 		assets = filtered
 	}
-	if scan, ok := s.state.nextGalleryScan(albumID, page); ok && len(scan.OmitIDs) > 0 {
-		omit := make(map[int64]struct{}, len(scan.OmitIDs))
-		for _, id := range scan.OmitIDs {
-			omit[id] = struct{}{}
+	if scan, ok := s.state.nextGalleryScan(albumID, page); ok {
+		if scan.ReturnEmptyData {
+			writeJSON(w, http.StatusOK, map[string]any{"code": 0, "result": "ok", "data": map[string]any{}})
+			return
 		}
-		filtered := assets[:0]
-		for _, asset := range assets {
-			if _, omitted := omit[asset.ID]; !omitted {
-				filtered = append(filtered, asset)
+		if len(scan.OmitIDs) > 0 {
+			omit := make(map[int64]struct{}, len(scan.OmitIDs))
+			for _, id := range scan.OmitIDs {
+				omit[id] = struct{}{}
 			}
+			filtered := assets[:0]
+			for _, asset := range assets {
+				if _, omitted := omit[asset.ID]; !omitted {
+					filtered = append(filtered, asset)
+				}
+			}
+			assets = filtered
 		}
-		assets = filtered
 	}
 	start := page * size
 	end := min(start+size, len(assets))
@@ -177,6 +183,10 @@ func (s *Server) galleryList(w http.ResponseWriter, r *http.Request) {
 		for _, asset := range assets[start:end] {
 			rows = append(rows, galleryAssetJSON(asset))
 		}
+	}
+	if album.OmitEmptyGalleryFields && len(rows) == 0 && end >= len(assets) {
+		writeJSON(w, http.StatusOK, map[string]any{"code": 0, "result": "ok", "data": map[string]any{}})
+		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"galleries": rows, "isLastPage": end >= len(assets)}})
 }

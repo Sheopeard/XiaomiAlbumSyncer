@@ -1164,10 +1164,21 @@ class ApiE2eSuite {
             mapOf("operations" to listOf(mapOf("op" to op, "userId" to "mock-user", "albumId" to remoteAlbumId) + fields))
         )
 
+        val emptyRemoteAlbumId = 32
+        mock.mutate(mapOf("operations" to listOf(mapOf(
+            "op" to "createAlbum",
+            "userId" to "mock-user",
+            "album" to mapOf(
+                "albumId" to emptyRemoteAlbumId,
+                "name" to "Empty ScreenRecorder E2E",
+                "omitEmptyGalleryFields" to true,
+            ),
+        ))))
         mutate("createAlbum", mapOf("album" to mapOf("albumId" to remoteAlbumId, "name" to "Screenshots Mirror E2E")))
         mutate("addAssets", mapOf("assets" to initialSpecs))
 
         val albums = api.json(api.get("/api/album/latest/$accountId").expect(200))
+        val emptyAlbumId = findAlbumId(albums, emptyRemoteAlbumId.toString())
         val albumId = findAlbumId(albums, remoteAlbumId.toString())
         val config = baseConfig + mapOf("targetPath" to target.toString(), "notify" to false)
         val task = api.json(api.post("/api/crontab", mapOf(
@@ -1177,7 +1188,7 @@ class ApiE2eSuite {
             "syncMode" to "MIRROR_PREVIEW",
             "config" to config,
             "accountId" to accountId,
-            "albumIds" to listOf(albumId),
+            "albumIds" to listOf(emptyAlbumId, albumId),
         )).expect(200))
         val taskId = task.path("id").asLong()
 
@@ -1234,7 +1245,7 @@ class ApiE2eSuite {
             .path("rows").first { it.path("historyId").asLong() == previewHistory }
         assertEquals(0L, previewGroup.path("downloadCount").asLong())
         assertEquals(5L, previewGroup.path("mirrorPreviewCount").asLong())
-        assertTrue(mock.routeCount("/gallery/user/galleries") >= galleriesBeforePreview + 2, "计数冲突时应执行二次只读枚举")
+        assertTrue(mock.routeCount("/gallery/user/galleries") >= galleriesBeforePreview + 3, "空相册与计数冲突相册均应执行只读枚举")
         val statusText = Files.readString(root.resolve("mirror-status.txt"))
         assertTrue(statusText.contains("mode=preview"), statusText)
         deletedIds.forEach { id ->
@@ -1327,6 +1338,14 @@ class ApiE2eSuite {
         quarantinedFiles.values.forEach { assertFalse(Files.exists(it)) }
         assertEquals("local", Files.readString(unmanaged))
 
+        // 5b. 非空相册（mediaCount=51）返回空 data {}：任务中止，已有文件保持原位
+        mutate("setGalleryScans", mapOf("scans" to listOf(mapOf("returnEmptyData" to true))))
+        api.post("/api/crontab/$taskId/executions").expect(200)
+        val emptyDataAbortHistory = awaitAbortedHistory(api, taskId, incompleteHistory)
+        liveFiles.values.forEach { assertTrue(Files.isRegularFile(it)) }
+        quarantinedFiles.values.forEach { assertFalse(Files.exists(it)) }
+        assertEquals("local", Files.readString(unmanaged))
+
         // 6. 隔离满 30 天自动清理策略：开启 30 天清理，回拨 5056 隔离时间至 31 天前，验证预览仅预告、正式模式清理
         mock.mutate(mapOf("operations" to listOf(
             mapOf("op" to "setGalleryScans", "userId" to "mock-user", "albumId" to remoteAlbumId, "scans" to emptyList<Any>()),
@@ -1346,7 +1365,7 @@ class ApiE2eSuite {
             "/api/crontab/$taskId",
             mapOf("syncMode" to "MIRROR", "config" to (config + mapOf("quarantineAutoCleanDays" to 30))),
         ).expect(200)
-        val quarantinedAgainHistory = execute(incompleteHistory)
+        val quarantinedAgainHistory = execute(emptyDataAbortHistory)
         val indexFile = root.resolve(".quarantine-index.txt")
         assertTrue(Files.isRegularFile(indexFile))
         val file5056Name = liveFiles.getValue(5056L).fileName.toString()
@@ -1387,6 +1406,9 @@ class ApiE2eSuite {
 
         api.delete("/api/crontab/$taskId").expect(200)
         mutate("deleteAlbum", emptyMap())
+        mock.mutate(mapOf("operations" to listOf(mapOf(
+            "op" to "deleteAlbum", "userId" to "mock-user", "albumId" to emptyRemoteAlbumId,
+        ))))
     }
 
     private fun awaitAbortedHistory(api: ApiClient, crontabId: Long, afterHistoryId: Long): Long {

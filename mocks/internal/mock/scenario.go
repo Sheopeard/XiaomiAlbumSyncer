@@ -102,6 +102,7 @@ func buildRuntime(s Scenario) (*runtimeData, error) {
 			album := &GalleryAlbum{AlbumID: albumSpec.AlbumID, Name: albumSpec.Name, LastUpdateTime: albumSpec.LastUpdateTime, Assets: map[int64]*GalleryAsset{}}
 			album.AlbumFullCount = cloneIntPtr(albumSpec.AlbumFullCount)
 			album.MediaCount = cloneIntPtr(albumSpec.MediaCount)
+			album.OmitEmptyGalleryFields = albumSpec.OmitEmptyGalleryFields
 			if album.Name == "" {
 				album.Name = fmt.Sprintf("Album %d", album.AlbumID)
 			}

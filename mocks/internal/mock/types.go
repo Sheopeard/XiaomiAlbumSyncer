@@ -20,17 +20,19 @@ type AccountSpec struct {
 }
 
 type GalleryAlbumSpec struct {
-	AlbumID        int64              `json:"albumId"`
-	Name           string             `json:"name"`
-	LastUpdateTime int64              `json:"lastUpdateTime,omitempty"`
-	Assets         []GalleryAssetSpec `json:"assets,omitempty"`
-	Generate       *GeneratorSpec     `json:"generate,omitempty"`
-	AlbumFullCount *int               `json:"albumFullCount,omitempty"`
-	MediaCount     *int               `json:"mediaCount,omitempty"`
+	AlbumID               int64              `json:"albumId"`
+	Name                  string             `json:"name"`
+	LastUpdateTime        int64              `json:"lastUpdateTime,omitempty"`
+	Assets                []GalleryAssetSpec `json:"assets,omitempty"`
+	Generate              *GeneratorSpec     `json:"generate,omitempty"`
+	AlbumFullCount        *int               `json:"albumFullCount,omitempty"`
+	MediaCount            *int               `json:"mediaCount,omitempty"`
+	OmitEmptyGalleryFields bool              `json:"omitEmptyGalleryFields,omitempty"`
 }
 
 type GalleryScanSpec struct {
-	OmitIDs []int64 `json:"omitIds,omitempty"`
+	OmitIDs         []int64 `json:"omitIds,omitempty"`
+	ReturnEmptyData bool    `json:"returnEmptyData,omitempty"`
 }
 
 type GalleryAssetSpec struct {
@@ -141,13 +143,14 @@ type AlbumChange struct {
 }
 
 type GalleryAlbum struct {
-	AlbumID        int64
-	Name           string
-	LastUpdateTime int64
-	Assets         map[int64]*GalleryAsset
-	Changes        []*AlbumChange
-	AlbumFullCount *int
-	MediaCount     *int
+	AlbumID               int64
+	Name                  string
+	LastUpdateTime        int64
+	Assets                map[int64]*GalleryAsset
+	Changes               []*AlbumChange
+	AlbumFullCount        *int
+	MediaCount            *int
+	OmitEmptyGalleryFields bool
 }
 
 type Account struct {

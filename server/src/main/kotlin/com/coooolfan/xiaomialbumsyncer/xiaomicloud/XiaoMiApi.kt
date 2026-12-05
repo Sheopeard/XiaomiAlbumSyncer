@@ -93,12 +93,14 @@ class XiaoMiApi(private val tokenManager: TokenManager) {
         album: Album,
         day: LocalDate? = null,
         verifyComplete: Boolean = false,
+        expectedCount: Long? = null,
         handler: (List<Asset>) -> Unit,
     ): Long {
         var totalCount = 0L
         var pageNum = 0
         var hasMorePages = true
         val pageSize = if (album.isAudioAlbum()) 500 else 200
+        val allowEmptyTerminalPage = !album.isAudioAlbum() && expectedCount == 0L
 
         val urlDayParams =
             if (day == null) "" else "&startDate=${day.format(BASIC_ISO_DATE)}&endDate=${day.format(BASIC_ISO_DATE)}"
@@ -118,30 +120,37 @@ class XiaoMiApi(private val tokenManager: TokenManager) {
                 else
                     responseTree.at("/data/galleries")
             val lastPage = responseTree.at("/data/isLastPage")
-            if (verifyComplete) {
+            val (assetNodes, pageIsLast) = if (verifyComplete) {
                 responseTree.throwIfBizError()
-                check(assetArrayJson.isArray && lastPage.isBoolean) { "镜像扫描返回了不完整的相册分页" }
-                check(lastPage.asBoolean() || !assetArrayJson.isEmpty) { "镜像扫描遇到空的非末页" }
-                assetArrayJson.forEach {
-                    check(it.path("id").asLong(-1) > 0) { "镜像扫描返回了无效的资产 ID" }
-                }
+                val verified = verifyMirrorGalleryPage(
+                    albumName = album.name,
+                    albumRemoteKey = album.remoteKey,
+                    pageNum = pageNum,
+                    responseTree = responseTree,
+                    assetArrayJson = assetArrayJson,
+                    lastPage = lastPage,
+                    allowEmptyTerminalPage = allowEmptyTerminalPage,
+                )
+                verified.assets to verified.isLastPage
+            } else {
+                assetArrayJson.toList() to lastPage.asBoolean()
             }
 
-            log.info("解析用户 ${album.accountId} 的相册 ${album.name} ID=${album.remoteKey}${if (day != null) " day=$day" else ""} 第 ${pageNum + 1} 页数据，此页共 ${assetArrayJson.size()} 个资源")
+            log.info("解析用户 ${album.accountId} 的相册 ${album.name} ID=${album.remoteKey}${if (day != null) " day=$day" else ""} 第 ${pageNum + 1} 页数据，此页共 ${assetNodes.size} 个资源")
 
             // 处理当前页数据
-            val pageAssets = assetArrayJson.map { parseJsonNode(it, album) }
+            val pageAssets = assetNodes.map { parseJsonNode(it, album) }
 
             // 立即处理这一页，避免累积
             handler(pageAssets)
             totalCount += pageAssets.size
 
 
-            hasMorePages = if (verifyComplete) !lastPage.asBoolean() else shouldFetchNextAssetPage(
+            hasMorePages = if (verifyComplete) !pageIsLast else shouldFetchNextAssetPage(
                 audioAlbum = album.isAudioAlbum(),
-                assetCount = assetArrayJson.size(),
+                assetCount = assetNodes.size,
                 pageSize = pageSize,
-                isLastPage = lastPage.asBoolean(),
+                isLastPage = pageIsLast,
             )
             pageNum++
         }
@@ -345,6 +354,57 @@ data class AllItemsPage(
     val lastPage: Boolean,
     val assets: List<Asset>,
 )
+
+internal data class VerifiedGalleryPage(
+    val assets: List<JsonNode>,
+    val isLastPage: Boolean,
+)
+
+internal fun verifyMirrorGalleryPage(
+    albumName: String,
+    albumRemoteKey: String,
+    pageNum: Int,
+    responseTree: JsonNode,
+    assetArrayJson: JsonNode,
+    lastPage: JsonNode,
+    allowEmptyTerminalPage: Boolean,
+): VerifiedGalleryPage {
+    val dataNode = responseTree.at("/data")
+    if (allowEmptyTerminalPage && pageNum == 0) {
+        val resultValid = if (responseTree.has("result")) {
+            responseTree.path("result").isTextual && responseTree.path("result").asText().equals("ok", ignoreCase = true)
+        } else {
+            true
+        }
+        val dataValid = (responseTree.has("data") && (dataNode.isObject || dataNode.isNull)) ||
+            (dataNode.isMissingNode && responseTree.path("code").isIntegralNumber && responseTree.path("code").asInt() == 0)
+        val arrayEmptyOrAbsent = assetArrayJson.isMissingNode || assetArrayJson.isNull ||
+            (assetArrayJson.isArray && assetArrayJson.isEmpty)
+        val lastPageTrueOrAbsent = lastPage.isMissingNode || lastPage.isNull ||
+            (lastPage.isBoolean && lastPage.asBoolean())
+        if (resultValid && dataValid && arrayEmptyOrAbsent && lastPageTrueOrAbsent) {
+            return VerifiedGalleryPage(emptyList(), isLastPage = true)
+        }
+    }
+
+    val dataSummary = if (dataNode.isObject) {
+        dataNode.properties().asSequence().map { it.key }.sorted().joinToString(",")
+    } else {
+        dataNode.nodeType.name
+    }
+    check(assetArrayJson.isArray && lastPage.isBoolean) {
+        "镜像扫描返回了不完整的相册分页 (album=$albumName, remoteKey=$albumRemoteKey, page=${pageNum + 1}, data=$dataSummary, galleries=${assetArrayJson.nodeType}, isLastPage=${lastPage.nodeType})"
+    }
+    check(lastPage.asBoolean() || !assetArrayJson.isEmpty) {
+        "镜像扫描遇到空的非末页 (album=$albumName, remoteKey=$albumRemoteKey, page=${pageNum + 1})"
+    }
+    assetArrayJson.forEach {
+        check(it.path("id").asLong(-1) > 0) {
+            "镜像扫描返回了无效的资产 ID (album=$albumName, remoteKey=$albumRemoteKey, page=${pageNum + 1})"
+        }
+    }
+    return VerifiedGalleryPage(assetArrayJson.toList(), isLastPage = lastPage.asBoolean())
+}
 
 internal fun shouldFetchNextAssetPage(
     audioAlbum: Boolean,

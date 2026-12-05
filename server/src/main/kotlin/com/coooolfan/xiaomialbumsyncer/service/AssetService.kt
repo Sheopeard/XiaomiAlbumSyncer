@@ -261,7 +261,7 @@ class AssetService(private val sql: KSqlClient, private val api: XiaoMiApi, priv
         onPage: (List<Asset>) -> Unit = {},
     ): Set<String> {
         val albumKeys = mutableSetOf<String>()
-        val count = api.fetchAssetsByAlbumId(album, verifyComplete = true) { assets ->
+        val count = api.fetchAssetsByAlbumId(album, verifyComplete = true, expectedCount = expectedCount) { assets ->
             check(assets.all {
                 it.remoteKey.toLongOrNull().let { id -> id != null && id > 0 } && albumKeys.add(it.remoteKey)
             }) {

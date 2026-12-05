@@ -248,7 +248,10 @@ func (s *State) Mutate(request MutationRequest) (MutationResult, error) {
 			} else {
 				scans := make([]GalleryScanSpec, len(operation.Scans))
 				for i, scan := range operation.Scans {
-					scans[i] = GalleryScanSpec{OmitIDs: slices.Clone(scan.OmitIDs)}
+					scans[i] = GalleryScanSpec{
+						OmitIDs:         slices.Clone(scan.OmitIDs),
+						ReturnEmptyData: scan.ReturnEmptyData,
+					}
 				}
 				s.galleryScans[operation.AlbumID] = scans
 			}
@@ -282,6 +285,7 @@ func applyMutation(data *runtimeData, seed int64, op MutationOperation) ([]int64
 		account.GalleryAlbums[op.Album.AlbumID] = &GalleryAlbum{AlbumID: op.Album.AlbumID, Name: op.Album.Name, LastUpdateTime: data.Clock, Assets: map[int64]*GalleryAsset{}}
 		account.GalleryAlbums[op.Album.AlbumID].AlbumFullCount = cloneIntPtr(op.Album.AlbumFullCount)
 		account.GalleryAlbums[op.Album.AlbumID].MediaCount = cloneIntPtr(op.Album.MediaCount)
+		account.GalleryAlbums[op.Album.AlbumID].OmitEmptyGalleryFields = op.Album.OmitEmptyGalleryFields
 		return []int64{op.Album.AlbumID}, nil
 	case "updateAlbum":
 		album := account.GalleryAlbums[op.AlbumID]
@@ -296,6 +300,9 @@ func applyMutation(data *runtimeData, seed int64, op MutationOperation) ([]int64
 		}
 		if op.Album.MediaCount != nil {
 			album.MediaCount = cloneIntPtr(op.Album.MediaCount)
+		}
+		if op.Album.OmitEmptyGalleryFields {
+			album.OmitEmptyGalleryFields = true
 		}
 		album.LastUpdateTime = data.Clock
 		return []int64{op.AlbumID}, nil
@@ -736,6 +743,7 @@ func cloneAccount(account *Account) *Account {
 		copyAlbum := &GalleryAlbum{AlbumID: album.AlbumID, Name: album.Name, LastUpdateTime: album.LastUpdateTime, Assets: map[int64]*GalleryAsset{}}
 		copyAlbum.AlbumFullCount = cloneIntPtr(album.AlbumFullCount)
 		copyAlbum.MediaCount = cloneIntPtr(album.MediaCount)
+		copyAlbum.OmitEmptyGalleryFields = album.OmitEmptyGalleryFields
 		for assetID, asset := range album.Assets {
 			value := *asset
 			copyAlbum.Assets[assetID] = &value
