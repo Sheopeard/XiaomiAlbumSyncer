@@ -1102,7 +1102,7 @@ class ApiE2eSuite {
         assertEquals("local", Files.readString(unmanaged))
 
         val downloads = mock.routeCount("/mock/download/179")
-        mutate("addAssets", mapOf("assets" to listOf(photo)))
+        mutate("restoreAssets", mapOf("assets" to listOf(photo)))
         execute(mirrorHistory)
         assertArrayEquals(mock.mediaBytes, Files.readAllBytes(live))
         assertFalse(Files.exists(quarantined))

@@ -251,7 +251,7 @@ func applyMutation(data *runtimeData, seed int64, op MutationOperation) ([]int64
 		}
 		delete(account.GalleryAlbums, op.AlbumID)
 		return append([]int64{op.AlbumID}, ids...), nil
-	case "addAssets":
+	case "addAssets", "restoreAssets":
 		album := account.GalleryAlbums[op.AlbumID]
 		if album == nil {
 			return nil, fmt.Errorf("album %d not found", op.AlbumID)
@@ -262,6 +262,13 @@ func applyMutation(data *runtimeData, seed int64, op MutationOperation) ([]int64
 		}
 		ids := make([]int64, 0, len(specs))
 		for i, spec := range specs {
+			if op.Op == "restoreAssets" {
+				deleted, ok := data.Deleted[spec.ID]
+				if !ok || deleted.UserID != account.UserID || deleted.Kind != "gallery" {
+					return nil, fmt.Errorf("album asset %d is not deleted", spec.ID)
+				}
+				delete(data.Deleted, spec.ID)
+			}
 			id, err := allocateRuntimeID(data, spec.ID)
 			if err != nil {
 				return nil, err
