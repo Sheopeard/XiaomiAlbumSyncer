@@ -17,6 +17,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import org.noear.solon.annotation.Managed
 import org.slf4j.LoggerFactory
+import java.nio.file.Path
 import java.time.Instant
 
 /**
@@ -45,7 +46,9 @@ class CrontabPipeline(
         // 对资产的刷新操作作为独立步骤执行，不混入后续的并发流，避免状态管理复杂化
         val crontabHistory = crontabService.createCrontabHistory(crontab)
 
-        val mirror = if (crontab.syncMode.isMirror) MirrorLibrary(crontab.config.targetPath, crontab.id) else null
+        val mirror = if (crontab.syncMode.isMirror) {
+            MirrorLibrary(crontab.config.targetPath, crontab.id, crontab.config.mirrorUseAlbumTree)
+        } else null
         val inventory = when (crontab.syncMode) {
             CrontabSyncMode.CURSOR -> {
                 // 基线为本任务最近一次已提交的游标，按来源读取后续变化记录
@@ -89,9 +92,11 @@ class CrontabPipeline(
         crontabService.finishCrontabHistoryFetchedAllAssets(crontabHistory)
 
         val systemConfig = systemConfigService.getConfig(NORMAL_SYSTEM_CONFIG)
-        val completedPaths = if (mirror != null) {
-            crontabService.mirrorDownloadHistory(crontab.id, crontab.albumIds).mapTo(mutableSetOf()) { it.filePath }
-        } else emptySet()
+        val mirrorHistory = if (mirror != null) {
+            crontabService.mirrorDownloadHistory(crontab.id, crontab.albumIds)
+        } else emptyList()
+        mirror?.seedHistory(mirrorHistory)
+        val completedPaths = mirrorHistory.mapTo(mutableSetOf()) { Path.of(it.filePath).normalize() }
 
         var total = 0
         var success = 0
@@ -115,7 +120,7 @@ class CrontabPipeline(
                     if (inventory != null && asset.id !in inventory.assetIds) return@forEach
                     val mirrorPath = mirror?.downloadPath(asset)
                     if (mirror != null && mirrorPath != null &&
-                        !mirror.needsDownload(mirrorPath, mirrorPath.toString() in completedPaths)
+                        !mirror.needsDownload(mirrorPath, mirrorPath.normalize() in completedPaths)
                     ) return@forEach
                     val detail = CrontabHistoryDetail.init(crontabHistory, asset, mirrorPath?.toString())
                     details.add(detail)

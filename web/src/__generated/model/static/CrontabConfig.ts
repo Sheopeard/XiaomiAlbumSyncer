@@ -17,4 +17,5 @@ export interface CrontabConfig {
     readonly downloadAudios: boolean;
     readonly notify: boolean;
     readonly quarantineAutoCleanDays?: number | undefined;
+    readonly mirrorUseAlbumTree?: boolean | undefined;
 }

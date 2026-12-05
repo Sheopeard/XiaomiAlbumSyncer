@@ -166,6 +166,7 @@ const messages: typeof zh = {
       skipExisting: 'Skip existing',
       rewriteFsTime: 'Rewrite file time',
       sha1: 'SHA1 check',
+      mirrorAlbumTree: 'Album folders',
       quarantineClean: 'Auto-clean {n}d',
     },
     row: {
@@ -435,6 +436,11 @@ const messages: typeof zh = {
         'Quarantine downloaded files when they leave all albums selected for the task.',
       mirrorPathHint:
         'Use an absolute directory. Each task gets a separate xas-mirror-task ID folder.',
+      mirrorAlbumTreePathHint:
+        'Use an absolute directory. Photos are stored under Album/File, with .quarantine holding quarantined copies and status files.',
+      mirrorUseAlbumTree: 'Use standard album folder layout',
+      mirrorUseAlbumTreeHint:
+        'Store files under targetPath/Album/File and adopt existing files automatically with .quarantine for deletions; disable to use an isolated xas-mirror-taskId folder.',
       quarantineAutoClean: 'Auto-clean expired quarantine',
       quarantineAutoCleanUnit: 'days',
       quarantineAutoCleanHint:

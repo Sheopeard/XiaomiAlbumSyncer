@@ -237,7 +237,128 @@ class MirrorLibraryTest {
         assertTrue(Files.isRegularFile(quarantinedPath))
     }
 
-    private fun buildConfig(targetPath: String, quarantineAutoCleanDays: Int? = null) = CrontabConfig(
+    @Test
+    fun `album tree layout uses readable album folders, ignores legacy xas-mirror paths, and keeps quarantine metadata inside dot quarantine`() {
+        val taskId = 15L
+        val library = MirrorLibrary(tempDir.toString(), taskId, useAlbumTree = true)
+        val config = buildConfig(tempDir.toString(), quarantineAutoCleanDays = 30, mirrorUseAlbumTree = true)
+
+        val album = buildAlbum(id = 10L, remoteKey = "1", name = "相机")
+        val keptAsset = buildAsset(id = 101L, remoteKey = "1001", fileName = "IMG_0001.jpg", album = album)
+        val deletedAsset = buildAsset(id = 102L, remoteKey = "1002", fileName = "IMG_0002.jpg", album = album)
+        val legacyAsset = buildAsset(id = 103L, remoteKey = "1003", fileName = "IMG_0003.jpg", album = album)
+
+        val keptPath = library.downloadPath(keptAsset)
+        val deletedPath = library.downloadPath(deletedAsset)
+        assertEquals(tempDir.resolve("相机/IMG_0001.jpg").normalize(), keptPath)
+        assertEquals(tempDir.resolve("相机/IMG_0002.jpg").normalize(), deletedPath)
+
+        val unmanagedSameFolder = tempDir.resolve("相机/manual.jpg")
+        val unmanagedOtherFolder = tempDir.resolve("老相册/manual2.jpg")
+        val legacyMirrorPath = tempDir.resolve("xas-mirror-$taskId/photos/10/103_IMG_0003.jpg")
+        listOf(keptPath, deletedPath, unmanagedSameFolder, unmanagedOtherFolder, legacyMirrorPath).forEach {
+            Files.createDirectories(it.parent)
+            Files.writeString(it, it.fileName.toString())
+        }
+
+        val history = listOf(
+            historyDetail(keptAsset, keptPath),
+            historyDetail(deletedAsset, deletedPath),
+            historyDetail(legacyAsset, legacyMirrorPath),
+        )
+        val t0 = Instant.parse("2026-11-01T00:00:00Z")
+        val inventoryDeleted = MirrorInventory(
+            assetIds = setOf(keptAsset.id),
+            albumRemoteKeys = mapOf(album.id to setOf("1001")),
+            albums = listOf(album),
+            albumSnapshot = mapOf(1L to MirrorAlbumSnapshot(AlbumSyncInfo(1L, "tag-1", 1L), mediaCount = 1L)),
+        )
+
+        val report = library.reconcile(inventoryDeleted, history, config, preview = false, now = t0)
+        assertEquals(listOf(Path.of("相机/IMG_0002.jpg")), report.quarantine)
+        assertFalse(Files.exists(deletedPath))
+        assertTrue(Files.isRegularFile(tempDir.resolve(".quarantine/相机/IMG_0002.jpg")))
+        assertTrue(Files.isRegularFile(tempDir.resolve(".quarantine/.index.txt")))
+        assertTrue(Files.isRegularFile(tempDir.resolve(".quarantine/mirror-status.txt")))
+        assertFalse(Files.exists(tempDir.resolve("mirror-status.txt")))
+        assertTrue(Files.isRegularFile(keptPath))
+        assertTrue(Files.isRegularFile(unmanagedSameFolder))
+        assertTrue(Files.isRegularFile(unmanagedOtherFolder))
+        assertTrue(Files.isRegularFile(legacyMirrorPath))
+
+        // 云端恢复后从 .quarantine 放回原位
+        val inventoryRestored = MirrorInventory(
+            assetIds = setOf(keptAsset.id, deletedAsset.id),
+            albumRemoteKeys = mapOf(album.id to setOf("1001", "1002")),
+            albums = listOf(album),
+            albumSnapshot = mapOf(1L to MirrorAlbumSnapshot(AlbumSyncInfo(1L, "tag-2", 2L), mediaCount = 2L)),
+        )
+        val restoreReport = library.reconcile(inventoryRestored, history, config, preview = false, now = t0.plus(Duration.ofDays(1)))
+        assertEquals(listOf(Path.of("相机/IMG_0002.jpg")), restoreReport.restore)
+        assertTrue(Files.isRegularFile(deletedPath))
+        assertFalse(Files.exists(tempDir.resolve(".quarantine/相机/IMG_0002.jpg")))
+
+        // 再次隔离并在满 30 天后自动清理
+        library.reconcile(inventoryDeleted, history, config, preview = false, now = t0.plus(Duration.ofDays(2)))
+        val purgeReport = library.reconcile(inventoryDeleted, history, config, preview = false, now = t0.plus(Duration.ofDays(32)))
+        assertEquals(listOf(Path.of("相机/IMG_0002.jpg")), purgeReport.purge)
+        assertFalse(Files.exists(tempDir.resolve(".quarantine/相机/IMG_0002.jpg")))
+    }
+
+    @Test
+    fun `album tree layout disambiguates duplicate filenames deterministically and stays sticky across runs`() {
+        val taskId = 16L
+        val album = buildAlbum(id = 11L, remoteKey = "2", name = "WeChat")
+        val asset1 = buildAsset(id = 101L, remoteKey = "2001", fileName = "image.jpg", album = album)
+        val asset2 = buildAsset(id = 205L, remoteKey = "2002", fileName = "image.jpg", album = album)
+
+        val run1 = MirrorLibrary(tempDir.toString(), taskId, useAlbumTree = true)
+        val path1 = run1.downloadPath(asset1)
+        val path2 = run1.downloadPath(asset2)
+        assertEquals(tempDir.resolve("WeChat/image.jpg").normalize(), path1)
+        assertEquals(tempDir.resolve("WeChat/image__205.jpg").normalize(), path2)
+        listOf(path1, path2).forEach {
+            Files.createDirectories(it.parent)
+            Files.writeString(it, it.fileName.toString())
+        }
+        val history = listOf(historyDetail(asset1, path1), historyDetail(asset2, path2))
+
+        // 删除 asset1 并开启新一轮 MirrorLibrary：asset2 依然粘滞到 WeChat/image__205.jpg，仅 asset1 被隔离
+        val run2 = MirrorLibrary(tempDir.toString(), taskId, useAlbumTree = true)
+        run2.seedHistory(history)
+        assertEquals(path2, run2.downloadPath(asset2))
+        assertFalse(run2.needsDownload(path2, recorded = true))
+
+        val inventory = MirrorInventory(
+            assetIds = setOf(asset2.id),
+            albumRemoteKeys = mapOf(album.id to setOf("2002")),
+            albums = listOf(album),
+            albumSnapshot = mapOf(2L to MirrorAlbumSnapshot(AlbumSyncInfo(2L, "tag-2", 1L), mediaCount = 1L)),
+        )
+        val report = run2.reconcile(inventory, history, buildConfig(tempDir.toString(), mirrorUseAlbumTree = true), preview = false)
+        assertEquals(listOf(Path.of("WeChat/image.jpg")), report.quarantine)
+        assertFalse(Files.exists(path1))
+        assertTrue(Files.isRegularFile(path2))
+        assertTrue(Files.isRegularFile(tempDir.resolve(".quarantine/WeChat/image.jpg")))
+    }
+
+    @Test
+    fun `album tree layout sanitizes reserved album directory names`() {
+        val library = MirrorLibrary(tempDir.toString(), 17L, useAlbumTree = true)
+        val reservedQuarantine = buildAlbum(id = 31L, remoteKey = "31", name = ".quarantine")
+        val reservedMirrorRoot = buildAlbum(id = 32L, remoteKey = "32", name = "xas-mirror-3")
+        val asset1 = buildAsset(id = 301L, remoteKey = "3001", fileName = "a.jpg", album = reservedQuarantine)
+        val asset2 = buildAsset(id = 302L, remoteKey = "3002", fileName = "b.jpg", album = reservedMirrorRoot)
+
+        assertEquals(tempDir.resolve("album_31/a.jpg").normalize(), library.downloadPath(asset1))
+        assertEquals(tempDir.resolve("album_32/b.jpg").normalize(), library.downloadPath(asset2))
+    }
+
+    private fun buildConfig(
+        targetPath: String,
+        quarantineAutoCleanDays: Int? = null,
+        mirrorUseAlbumTree: Boolean = false,
+    ) = CrontabConfig(
         expression = "0 0 * * * ?",
         timeZone = "UTC",
         targetPath = targetPath,
@@ -248,6 +369,7 @@ class MirrorLibraryTest {
         downloadAudios = false,
         notify = false,
         quarantineAutoCleanDays = quarantineAutoCleanDays,
+        mirrorUseAlbumTree = mirrorUseAlbumTree,
     )
 
     private fun buildAlbum(id: Long, remoteKey: String, name: String) = Album {

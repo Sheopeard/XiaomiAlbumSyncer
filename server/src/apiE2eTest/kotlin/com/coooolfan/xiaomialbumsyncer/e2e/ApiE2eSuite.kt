@@ -1134,6 +1134,7 @@ class ApiE2eSuite {
         ))))
 
         executeMirrorHighSnapshotRegressionWorkflow(api, mock, workDir, accountId, baseConfig)
+        executeMirrorAlbumTreeWorkflow(api, mock, workDir, accountId, baseConfig)
     }
 
     /**
@@ -1409,6 +1410,125 @@ class ApiE2eSuite {
         mock.mutate(mapOf("operations" to listOf(mapOf(
             "op" to "deleteAlbum", "userId" to "mock-user", "albumId" to emptyRemoteAlbumId,
         ))))
+    }
+
+    /**
+     * 验证开启 mirrorUseAlbumTree 后：
+     * 1. 按 <targetPath>/<相册名>/<文件名> 存放，自动接管已有老文件免重复下载，不生成 xas-mirror-*；
+     * 2. 同相册重名文件自动追加 __<assetId> 消歧且不误删未托管文件；
+     * 3. 隔离与状态文件统一收进 .quarantine，云端恢复时从隔离区本地还原。
+     */
+    private fun executeMirrorAlbumTreeWorkflow(
+        api: ApiClient,
+        mock: MockXiaomiApiServer,
+        workDir: Path,
+        accountId: Long,
+        baseConfig: Map<String, Any?>,
+    ) {
+        val target = workDir.resolve("mirror-album-tree")
+        val remoteAlbumId = 33
+        val existingSpec = mapOf(
+            "id" to 6001L,
+            "type" to "image",
+            "fileName" to "existing.jpg",
+            "dateTaken" to 1714651200000L,
+            "size" to mock.mediaBytes.size,
+            "sha1Mode" to "exact",
+            "contentPattern" to "xiaomi-album-syncer-api-e2e\n",
+        )
+        val specs = listOf(
+            existingSpec,
+            mapOf(
+                "id" to 6002L,
+                "type" to "image",
+                "fileName" to "dup.jpg",
+                "dateTaken" to 1714651202000L,
+                "size" to mock.mediaBytes.size,
+                "sha1Mode" to "exact",
+                "contentPattern" to "xiaomi-album-syncer-api-e2e\n",
+            ),
+            mapOf(
+                "id" to 6003L,
+                "type" to "image",
+                "fileName" to "dup.jpg",
+                "dateTaken" to 1714651201000L,
+                "size" to mock.mediaBytes.size,
+                "sha1Mode" to "exact",
+                "contentPattern" to "xiaomi-album-syncer-api-e2e\n",
+            ),
+        )
+        fun mutate(op: String, fields: Map<String, Any>) = mock.mutate(
+            mapOf("operations" to listOf(mapOf("op" to op, "userId" to "mock-user", "albumId" to remoteAlbumId) + fields))
+        )
+
+        mutate("createAlbum", mapOf("album" to mapOf("albumId" to remoteAlbumId, "name" to "Camera AlbumTree E2E")))
+        mutate("addAssets", mapOf("assets" to specs))
+
+        val albumFolder = target.resolve("Camera AlbumTree E2E")
+        Files.createDirectories(albumFolder)
+        val existingFile = albumFolder.resolve("existing.jpg")
+        Files.write(existingFile, mock.mediaBytes)
+        val unmanagedFile = albumFolder.resolve("manual.jpg")
+        Files.writeString(unmanagedFile, "manual")
+
+        val albums = api.json(api.get("/api/album/latest/$accountId").expect(200))
+        val albumId = findAlbumId(albums, remoteAlbumId.toString())
+        val config = baseConfig + mapOf(
+            "targetPath" to target.toString(),
+            "notify" to false,
+            "mirrorUseAlbumTree" to true,
+            "quarantineAutoCleanDays" to 30,
+        )
+        val task = api.json(api.post("/api/crontab", mapOf(
+            "name" to "Xiaomi mirror album-tree E2E",
+            "description" to "Standard album-tree mirror layout",
+            "enabled" to false,
+            "syncMode" to "MIRROR",
+            "config" to config,
+            "accountId" to accountId,
+            "albumIds" to listOf(albumId),
+        )).expect(200))
+        val taskId = task.path("id").asLong()
+        fun execute(after: Long? = null): Long {
+            api.post("/api/crontab/$taskId/executions").expect(200)
+            return awaitCompletedHistory(api, taskId, after)
+        }
+
+        val baselineHistory = execute()
+        assertEquals(0L, mock.routeCount("/mock/download/6001"))
+        assertFalse(Files.exists(target.resolve("xas-mirror-$taskId")))
+        assertArrayEquals(mock.mediaBytes, Files.readAllBytes(existingFile))
+        val dupPrimary = albumFolder.resolve("dup.jpg")
+        assertArrayEquals(mock.mediaBytes, Files.readAllBytes(dupPrimary))
+        val dupSecondary = Files.list(albumFolder).use { entries ->
+            entries.filter {
+                val name = it.fileName.toString()
+                name.startsWith("dup__") && name.endsWith(".jpg")
+            }.findFirst().orElseThrow()
+        }
+        assertArrayEquals(mock.mediaBytes, Files.readAllBytes(dupSecondary))
+        assertTrue(Files.isRegularFile(target.resolve(".quarantine/mirror-status.txt")))
+        assertFalse(Files.exists(target.resolve("mirror-status.txt")))
+
+        // 删除已接管的老文件 6001 与重名组第一个 6002
+        mutate("deleteAssets", mapOf("ids" to listOf(6001L, 6002L)))
+        val quarantineHistory = execute(baselineHistory)
+        assertFalse(Files.exists(existingFile))
+        assertFalse(Files.exists(dupPrimary))
+        assertArrayEquals(mock.mediaBytes, Files.readAllBytes(target.resolve(".quarantine/Camera AlbumTree E2E/existing.jpg")))
+        assertArrayEquals(mock.mediaBytes, Files.readAllBytes(target.resolve(".quarantine/Camera AlbumTree E2E/dup.jpg")))
+        assertArrayEquals(mock.mediaBytes, Files.readAllBytes(dupSecondary))
+        assertEquals("manual", Files.readString(unmanagedFile))
+
+        // 恢复 6001 后从 .quarantine 本地还原且不重新下载
+        mutate("restoreAssets", mapOf("assets" to listOf(existingSpec)))
+        execute(quarantineHistory)
+        assertEquals(0L, mock.routeCount("/mock/download/6001"))
+        assertArrayEquals(mock.mediaBytes, Files.readAllBytes(existingFile))
+        assertFalse(Files.exists(target.resolve(".quarantine/Camera AlbumTree E2E/existing.jpg")))
+
+        api.delete("/api/crontab/$taskId").expect(200)
+        mutate("deleteAlbum", emptyMap())
     }
 
     private fun awaitAbortedHistory(api: ApiClient, crontabId: Long, afterHistoryId: Long): Long {

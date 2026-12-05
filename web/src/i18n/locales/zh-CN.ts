@@ -163,6 +163,7 @@ export default {
       skipExisting: '跳过已存在',
       rewriteFsTime: '重写文件时间',
       sha1: 'SHA1 校验',
+      mirrorAlbumTree: '标准相册目录',
       quarantineClean: '隔离清理 {n} 天',
     },
     row: {
@@ -426,6 +427,11 @@ export default {
       syncModeMirrorPreviewHint: '下载到独立任务目录，列出拟隔离和恢复的文件。',
       syncModeMirrorHint: '云端文件不再属于所选相册时，将任务下载的副本移入隔离目录。',
       mirrorPathHint: '填写普通绝对目录。每个任务使用独立的 xas-mirror-任务编号 子目录。',
+      mirrorAlbumTreePathHint:
+        '填写普通绝对目录。照片按「相册名/原文件名」存放，隔离区与状态文件位于隐藏的 .quarantine 目录。',
+      mirrorUseAlbumTree: '使用标准相册目录结构',
+      mirrorUseAlbumTreeHint:
+        '开启后直接按「保存路径/相册名/文件名」存放并自动接管已存在文件，隔离区位于 .quarantine；关闭则使用独立的 xas-mirror-任务编号 目录。',
       quarantineAutoClean: '自动清理过期隔离文件',
       quarantineAutoCleanUnit: '天',
       quarantineAutoCleanHint:

@@ -252,6 +252,12 @@ const enabledOptionTags = computed(() => {
   else if (props.crontab.syncMode === 'MIRROR') tags.push(t('cronform.advanced.syncModeMirror'))
   if (
     (props.crontab.syncMode === 'MIRROR' || props.crontab.syncMode === 'MIRROR_PREVIEW') &&
+    c.mirrorUseAlbumTree
+  ) {
+    tags.push(t('schedule.options.mirrorAlbumTree'))
+  }
+  if (
+    (props.crontab.syncMode === 'MIRROR' || props.crontab.syncMode === 'MIRROR_PREVIEW') &&
     c.quarantineAutoCleanDays &&
     c.quarantineAutoCleanDays > 0
   ) {

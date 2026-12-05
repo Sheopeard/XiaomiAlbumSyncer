@@ -11,13 +11,22 @@ import java.nio.file.Path
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.time.Duration
 import java.time.Instant
+import java.util.Locale
 
-internal class MirrorLibrary(targetPath: String, taskId: Long) {
+internal class MirrorLibrary(
+    targetPath: String,
+    taskId: Long,
+    private val useAlbumTree: Boolean = false,
+) {
     private val base = Path.of(targetPath.trim()).normalize()
-    private val root = base.resolve("xas-mirror-$taskId")
-    private val photos = root.resolve("photos")
+    private val root = if (useAlbumTree) base else base.resolve("xas-mirror-$taskId")
+    private val photos = if (useAlbumTree) base else root.resolve("photos")
     private val quarantine = root.resolve(".quarantine")
-    private val quarantineIndex = root.resolve(".quarantine-index.txt")
+    private val quarantineIndex = if (useAlbumTree) quarantine.resolve(".index.txt") else root.resolve(".quarantine-index.txt")
+    private val statusFile = if (useAlbumTree) quarantine.resolve("mirror-status.txt") else root.resolve("mirror-status.txt")
+
+    private val occupiedPathOwner = mutableMapOf<String, Long>()
+    private val assetStickyPaths = mutableMapOf<Long, MutableList<Path>>()
 
     init {
         require(base.isAbsolute && base.parent != null && !targetPath.contains("\${")) {
@@ -25,13 +34,50 @@ internal class MirrorLibrary(targetPath: String, taskId: Long) {
         }
     }
 
+    fun seedHistory(history: List<CrontabHistoryDetail>) {
+        if (!useAlbumTree) return
+        val grouped = history.mapNotNull { detail ->
+            val normalized = Path.of(detail.filePath).normalize()
+            if (!isManagedPath(normalized)) null else collisionKey(normalized) to (detail.asset.id to normalized)
+        }.groupBy({ it.first }, { it.second })
+
+        for (key in grouped.keys.sorted()) {
+            val entries = grouped.getValue(key)
+            val distinctIds = entries.mapTo(mutableSetOf()) { it.first }
+            if (distinctIds.size == 1) {
+                val ownerId = distinctIds.single()
+                val normalizedPath = entries.first().second
+                occupiedPathOwner[key] = ownerId
+                val pathsForAsset = assetStickyPaths.getOrPut(ownerId) { mutableListOf() }
+                if (normalizedPath !in pathsForAsset) pathsForAsset.add(normalizedPath)
+            } else {
+                occupiedPathOwner[key] = -1L
+            }
+        }
+    }
+
     fun downloadPath(asset: Asset): Path {
-        val name = asset.fileName.replace(Regex("""[\\/:*?"<>|\p{Cntrl}]"""), "_").trimEnd(' ', '.')
-        val lengthSafeName = if (name.toByteArray().size > 180) {
-            val extension = name.substringAfterLast('.', "").filter { it.isLetterOrDigit() }.take(12)
-            if (extension.isEmpty()) "media" else "media.$extension"
-        } else name.ifBlank { "media" }
-        return photos.resolve(asset.album.id.toString()).resolve("${asset.id}_$lengthSafeName")
+        val safeName = sanitizeFileName(asset.fileName)
+        if (!useAlbumTree) {
+            return photos.resolve(asset.album.id.toString()).resolve("${asset.id}_$safeName")
+        }
+        val albumDir = sanitizeAlbumDirName(asset.album.name, asset.album.id)
+        val albumFolder = photos.resolve(albumDir)
+        assetStickyPaths[asset.id]?.firstOrNull { it.parent == albumFolder }?.let { sticky ->
+            occupiedPathOwner[collisionKey(sticky)] = asset.id
+            return sticky
+        }
+        val preferred = albumFolder.resolve(safeName)
+        val owner = occupiedPathOwner[collisionKey(preferred)]
+        val chosen = if (owner == null || owner == asset.id) {
+            preferred
+        } else {
+            albumFolder.resolve(disambiguateFileName(safeName, asset.id))
+        }
+        occupiedPathOwner[collisionKey(chosen)] = asset.id
+        val pathsForAsset = assetStickyPaths.getOrPut(asset.id) { mutableListOf() }
+        if (chosen !in pathsForAsset) pathsForAsset.add(chosen)
+        return chosen
     }
 
     fun needsDownload(path: Path, recorded: Boolean): Boolean {
@@ -60,12 +106,13 @@ internal class MirrorLibrary(targetPath: String, taskId: Long) {
         val cleanDays = config.quarantineAutoCleanDays
 
         for ((path, records) in paths.toSortedMap()) {
-            if (!path.startsWith(photos) || !path.isAbsolute) continue
+            if (!isManagedPath(path)) continue
             val relative = photos.relativize(path)
-            if (relative.nameCount != 2) continue
             val record = records.first()
-            if (relative.getName(0).toString() != record.asset.album.id.toString() ||
-                !relative.fileName.toString().startsWith("${record.asset.id}_")
+            if (!useAlbumTree && (
+                    relative.getName(0).toString() != record.asset.album.id.toString() ||
+                        !relative.fileName.toString().startsWith("${record.asset.id}_")
+                    )
             ) continue
             if (records.any { it.asset.id != record.asset.id } || !includes(config, record.asset.type)) continue
             val albumKeys = inventory.albumRemoteKeys[record.asset.album.id] ?: continue
@@ -163,8 +210,8 @@ internal class MirrorLibrary(targetPath: String, taskId: Long) {
         }
 
         val report = MirrorReport(archivedFiles, restoredFiles, purgedFiles, conflicts, actions)
-        ensureDirectories(root)
-        val temp = Files.createTempFile(root, ".mirror-status-", ".tmp")
+        ensureDirectories(statusFile.parent)
+        val temp = Files.createTempFile(statusFile.parent, ".mirror-status-", ".tmp")
         Files.writeString(temp, buildString {
             appendLine("time=$now")
             appendLine("mode=${if (preview) "preview" else "mirror"}")
@@ -173,9 +220,69 @@ internal class MirrorLibrary(targetPath: String, taskId: Long) {
             report.purge.forEach { appendLine("purge $it") }
             report.conflicts.forEach { appendLine("conflict $it") }
         })
-        Files.move(temp, root.resolve("mirror-status.txt"), REPLACE_EXISTING)
+        Files.move(temp, statusFile, REPLACE_EXISTING)
         return report
     }
+
+    private fun isManagedPath(path: Path): Boolean {
+        if (!path.isAbsolute || !path.startsWith(photos)) return false
+        if (!useAlbumTree) {
+            return photos.relativize(path).nameCount == 2
+        }
+        if (path.startsWith(quarantine)) return false
+        val relative = photos.relativize(path)
+        if (relative.nameCount != 2) return false
+        val dir = relative.getName(0).toString()
+        if (dir == "." || dir == ".." || dir.equals(".quarantine", ignoreCase = true) ||
+            dir.startsWith("xas-mirror-", ignoreCase = true)
+        ) return false
+        return true
+    }
+
+    private fun sanitizeFileName(fileName: String): String {
+        val cleaned = fileName.replace(Regex("""[\\/:*?"<>|\p{Cntrl}]"""), "_").trimEnd(' ', '.')
+        if (cleaned.isBlank() || cleaned == "." || cleaned == "..") return "media"
+        return if (cleaned.toByteArray().size > 180) {
+            val extension = cleaned.substringAfterLast('.', "").filter { it.isLetterOrDigit() }.take(12)
+            if (extension.isEmpty()) "media" else "media.$extension"
+        } else {
+            cleaned
+        }
+    }
+
+    private fun sanitizeAlbumDirName(albumName: String, albumId: Long): String {
+        val cleaned = albumName.replace(Regex("""[\\/:*?"<>|\p{Cntrl}]"""), "_").trimEnd(' ', '.')
+        if (cleaned.isBlank() || cleaned == "." || cleaned == ".." ||
+            cleaned.equals(".quarantine", ignoreCase = true) ||
+            cleaned.startsWith("xas-mirror-", ignoreCase = true) ||
+            cleaned.toByteArray().size > 180
+        ) {
+            return "album_$albumId"
+        }
+        return cleaned
+    }
+
+    private fun disambiguateFileName(safeName: String, assetId: Long): String {
+        val suffix = "__$assetId"
+        val dot = safeName.lastIndexOf('.')
+        if (dot > 0) {
+            val ext = safeName.substring(dot)
+            var stem = safeName.substring(0, dot)
+            while (stem.isNotEmpty() && (stem + suffix + ext).toByteArray().size > 180) {
+                stem = stem.dropLast(1)
+            }
+            val candidate = if (stem.isNotEmpty()) "$stem$suffix$ext" else "media$suffix$ext"
+            return if (candidate.toByteArray().size <= 180) candidate else "media$suffix"
+        }
+        var trimmed = safeName
+        while (trimmed.isNotEmpty() && (trimmed + suffix).toByteArray().size > 180) {
+            trimmed = trimmed.dropLast(1)
+        }
+        return if (trimmed.isNotEmpty()) "$trimmed$suffix" else "media$suffix"
+    }
+
+    private fun collisionKey(path: Path): String =
+        path.normalize().toString().replace('\\', '/').lowercase(Locale.ROOT)
 
     private fun indexKey(relative: Path): String = relative.toString().replace('\\', '/')
 
@@ -193,8 +300,8 @@ internal class MirrorLibrary(targetPath: String, taskId: Long) {
     }
 
     private fun saveQuarantineIndex(index: Map<String, Instant>) {
-        ensureDirectories(root)
-        val temp = Files.createTempFile(root, ".quarantine-index-", ".tmp")
+        ensureDirectories(quarantineIndex.parent)
+        val temp = Files.createTempFile(quarantineIndex.parent, ".quarantine-index-", ".tmp")
         Files.writeString(temp, buildString {
             index.toSortedMap().forEach { (key, instant) ->
                 appendLine("$instant\t$key")

@@ -51,6 +51,7 @@ export function buildSubmitConfig(form: LocalCronForm): CrontabConfig {
       ? form.config.targetPath.trim()
       : normalizeTargetPath(form.config.targetPath),
     quarantineAutoCleanDays,
+    mirrorUseAlbumTree: mirror ? Boolean(form.config.mirrorUseAlbumTree) : false,
   }
 }
 
@@ -78,6 +79,7 @@ export function createDefaultCronConfig(defaultTz: string): CrontabConfig {
     fileTimeWorkers: 2,
     notify: true,
     quarantineAutoCleanDays: undefined,
+    mirrorUseAlbumTree: false,
   }
 }
 
@@ -119,6 +121,7 @@ export function mapCrontabToForm(item: Crontab, fallbackTz: string): LocalCronFo
       fileTimeWorkers: item.config.fileTimeWorkers ?? 2,
       notify: item.config.notify ?? true,
       quarantineAutoCleanDays: item.config.quarantineAutoCleanDays,
+      mirrorUseAlbumTree: item.config.mirrorUseAlbumTree ?? false,
     },
     albumIds: [...item.albumIds],
   }

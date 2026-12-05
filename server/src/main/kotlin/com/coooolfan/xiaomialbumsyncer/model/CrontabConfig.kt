@@ -44,6 +44,8 @@ data class CrontabConfig(
     val notify: Boolean = true,
 
     val quarantineAutoCleanDays: Int? = null,
+
+    val mirrorUseAlbumTree: Boolean = false,
 ) {
     init {
         require(quarantineAutoCleanDays == null || quarantineAutoCleanDays > 0) {

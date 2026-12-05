@@ -183,6 +183,15 @@ function updateQuarantineAutoCleanDays(days: number | null) {
   }
 }
 
+const mirrorUseAlbumTreeEnabled = computed(() => Boolean(form.value.config.mirrorUseAlbumTree))
+
+function toggleMirrorUseAlbumTree(enabled: boolean) {
+  form.value.config = {
+    ...form.value.config,
+    mirrorUseAlbumTree: enabled,
+  }
+}
+
 const cronInputMode = ref<'visual' | 'raw'>('visual')
 const cronInputModeOptions = computed(() => [
   { label: t('cronform.builder.modeVisual'), value: 'visual' },
@@ -528,7 +537,9 @@ watch(
               <div class="text-[13px] text-slate-500 dark:text-slate-400">
                 {{
                   mirrorMode
-                    ? t('cronform.advanced.mirrorPathHint')
+                    ? mirrorUseAlbumTreeEnabled
+                      ? t('cronform.advanced.mirrorAlbumTreePathHint')
+                      : t('cronform.advanced.mirrorPathHint')
                     : useExpressionPath
                       ? t('cronform.field.targetPathExpressionHint')
                       : t('cronform.field.targetPathHint')
@@ -548,34 +559,51 @@ watch(
 
             <div
               v-if="mirrorMode"
-              class="space-y-2 rounded-md border border-slate-200/70 bg-slate-50/70 p-3 dark:border-slate-700/70 dark:bg-slate-800/40"
+              class="space-y-3 rounded-md border border-slate-200/70 bg-slate-50/70 p-3 dark:border-slate-700/70 dark:bg-slate-800/40"
             >
-              <div class="flex items-center justify-between gap-3">
+              <div class="space-y-1.5">
                 <div
                   class="flex items-center gap-2 text-[13px] font-medium text-slate-700 dark:text-slate-200"
                 >
                   <ToggleSwitch
-                    :modelValue="quarantineAutoCleanEnabled"
-                    @update:modelValue="toggleQuarantineAutoClean"
+                    :modelValue="mirrorUseAlbumTreeEnabled"
+                    @update:modelValue="toggleMirrorUseAlbumTree"
                   />
-                  <span>{{ t('cronform.advanced.quarantineAutoClean') }}</span>
+                  <span>{{ t('cronform.advanced.mirrorUseAlbumTree') }}</span>
                 </div>
-                <div v-if="quarantineAutoCleanEnabled" class="flex items-center gap-1.5">
-                  <InputNumber
-                    :modelValue="form.config.quarantineAutoCleanDays ?? 30"
-                    :min="1"
-                    :max="3650"
-                    inputClass="w-16 text-center"
-                    size="small"
-                    @update:modelValue="updateQuarantineAutoCleanDays"
-                  />
-                  <span class="text-[13px] text-slate-500 dark:text-slate-400">
-                    {{ t('cronform.advanced.quarantineAutoCleanUnit') }}
-                  </span>
+                <div class="text-[13px] text-slate-500 dark:text-slate-400">
+                  {{ t('cronform.advanced.mirrorUseAlbumTreeHint') }}
                 </div>
               </div>
-              <div class="text-[13px] text-slate-500 dark:text-slate-400">
-                {{ t('cronform.advanced.quarantineAutoCleanHint') }}
+
+              <div class="space-y-2 border-t border-slate-200/70 pt-3 dark:border-slate-700/70">
+                <div class="flex items-center justify-between gap-3">
+                  <div
+                    class="flex items-center gap-2 text-[13px] font-medium text-slate-700 dark:text-slate-200"
+                  >
+                    <ToggleSwitch
+                      :modelValue="quarantineAutoCleanEnabled"
+                      @update:modelValue="toggleQuarantineAutoClean"
+                    />
+                    <span>{{ t('cronform.advanced.quarantineAutoClean') }}</span>
+                  </div>
+                  <div v-if="quarantineAutoCleanEnabled" class="flex items-center gap-1.5">
+                    <InputNumber
+                      :modelValue="form.config.quarantineAutoCleanDays ?? 30"
+                      :min="1"
+                      :max="3650"
+                      inputClass="w-16 text-center"
+                      size="small"
+                      @update:modelValue="updateQuarantineAutoCleanDays"
+                    />
+                    <span class="text-[13px] text-slate-500 dark:text-slate-400">
+                      {{ t('cronform.advanced.quarantineAutoCleanUnit') }}
+                    </span>
+                  </div>
+                </div>
+                <div class="text-[13px] text-slate-500 dark:text-slate-400">
+                  {{ t('cronform.advanced.quarantineAutoCleanHint') }}
+                </div>
               </div>
             </div>
 
