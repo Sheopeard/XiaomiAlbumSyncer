@@ -1,6 +1,6 @@
 import type {Executor} from '../';
 import type {ProviderAccountDto} from '../model/dto/';
-import type {XiaomiAccountInput} from '../model/static/';
+import type {XiaomiAccountInput, XiaomiAccountUpdateInput} from '../model/static/';
 
 /**
  * 云服务账号查询与删除，以及小米账号凭据写入。
@@ -41,7 +41,7 @@ export class ProviderAccountController {
     }
 
     /**
-     * 更新小米账号信息及凭据。
+     * 更新小米账号的本地昵称，可同时更新登录凭据。
      */
     readonly update: (options: ProviderAccountControllerOptions['update']) => Promise<
         ProviderAccountDto['ProviderAccountController/DEFAULT_PROVIDER_ACCOUNT']
@@ -59,7 +59,7 @@ export type ProviderAccountControllerOptions = {
     },
     'update': {
         readonly id: number,
-        readonly body: XiaomiAccountInput
+        readonly body: XiaomiAccountUpdateInput
     },
     'delete': {
         readonly id: number

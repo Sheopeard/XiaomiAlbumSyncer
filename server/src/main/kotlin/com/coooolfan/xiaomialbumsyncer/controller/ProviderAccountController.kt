@@ -4,6 +4,7 @@ import cn.dev33.satoken.annotation.SaCheckLogin
 import com.coooolfan.xiaomialbumsyncer.model.ProviderAccount
 import com.coooolfan.xiaomialbumsyncer.model.by
 import com.coooolfan.xiaomialbumsyncer.model.dto.XiaomiAccountInput
+import com.coooolfan.xiaomialbumsyncer.model.dto.XiaomiAccountUpdateInput
 import com.coooolfan.xiaomialbumsyncer.service.ProviderAccountService
 import org.babyfish.jimmer.client.FetchBy
 import org.babyfish.jimmer.client.meta.Api
@@ -34,12 +35,12 @@ class ProviderAccountController(private val service: ProviderAccountService) {
         return service.create(create)
     }
 
-    /** 更新小米账号信息及凭据。 */
+    /** 更新小米账号的本地昵称，可同时更新登录凭据。 */
     @Api
     @Mapping("/{id}", method = [MethodType.PUT])
     @SaCheckLogin
-    fun update(@Path id: Long, @Body update: XiaomiAccountInput): @FetchBy("DEFAULT_PROVIDER_ACCOUNT") ProviderAccount {
-        return service.update(update.toEntity(id), DEFAULT_PROVIDER_ACCOUNT)
+    fun update(@Path id: Long, @Body update: XiaomiAccountUpdateInput): @FetchBy("DEFAULT_PROVIDER_ACCOUNT") ProviderAccount {
+        return service.update(id, update, DEFAULT_PROVIDER_ACCOUNT)
     }
 
     /** 删除云服务账号及关联相册、定时任务。 */

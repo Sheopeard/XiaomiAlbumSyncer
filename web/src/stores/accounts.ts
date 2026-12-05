@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { api } from '@/ApiInstance'
 import type { ProviderAccountDto } from '@/__generated/model/dto'
-import type { XiaomiAccountInput } from '@/__generated/model/static'
+import type { XiaomiAccountInput, XiaomiAccountUpdateInput } from '@/__generated/model/static'
 
 type Account = ProviderAccountDto['ProviderAccountController/DEFAULT_PROVIDER_ACCOUNT']
 
@@ -41,7 +41,7 @@ export const useAccountsStore = defineStore('accounts', () => {
     return created
   }
 
-  async function updateAccount(id: number, body: XiaomiAccountInput) {
+  async function updateAccount(id: number, body: XiaomiAccountUpdateInput) {
     const updated = await api.providerAccountController.update({ id, body })
     await refreshAccounts()
     return updated

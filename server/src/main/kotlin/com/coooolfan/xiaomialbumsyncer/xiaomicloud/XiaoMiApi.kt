@@ -160,29 +160,32 @@ class XiaoMiApi(private val tokenManager: TokenManager) {
      * 获取相册级水位快照（/gallery/album/full），用于位点同步模式的变更预检。
      * 每次返回全量相册快照，无分页。
      */
-    fun fetchAlbumSyncSnapshot(accountId: Long, verifyComplete: Boolean = false): List<AlbumSyncInfo> {
+    fun fetchAlbumSyncSnapshot(accountId: Long, selectedIds: Set<Long>? = null): List<AlbumSyncInfo> {
         val responseTree = getJson(accountId, apiProperties.url("gallery/album/full?ts=${System.currentTimeMillis()}"))
         responseTree.throwIfBizError()
 
         val albums = responseTree.at("/data/albums")
-        if (verifyComplete) {
-            check(albums.isArray && albums.all {
-                it.hasNonNull("albumId") &&
-                    it.path("incrementalTag").asText().isNotBlank() &&
-                    it.path("totalImageCount").asLong(-1) >= 0
-            }) { "镜像扫描返回了不完整的相册快照" }
-            check(albums.map { it.path("albumId").asLong() }.distinct().size == albums.size()) {
-                "镜像扫描返回了重复的相册"
+        val entries = if (selectedIds == null) {
+            albums.asSequence()
+        } else {
+            check(albums.isArray) { "镜像扫描返回了不完整的相册快照" }
+            val selected = selectedIds.associateWith { mutableListOf<JsonNode>() }
+            albums.forEach { entry -> selected[entry.path("albumId").asLong(-1)]?.add(entry) }
+            selected.asSequence().map { (id, matches) ->
+                val entry = checkNotNull(matches.singleOrNull()) { "镜像相册 $id 在快照中缺失或重复" }
+                check(entry.path("incrementalTag").asText().isNotBlank() &&
+                    entry.path("totalImageCount").asLong(-1) >= 0) { "镜像相册 $id 的快照缺少有效的水位或计数" }
+                entry
             }
         }
-        return albums.mapNotNull {
+        return entries.mapNotNull {
             val albumId = it.get("albumId")?.asLong() ?: return@mapNotNull null
             AlbumSyncInfo(
                 albumId = albumId,
                 incrementalTag = it.path("incrementalTag").asText(),
                 totalImageCount = it.path("totalImageCount").asLong(),
             )
-        }
+        }.toList()
     }
 
     /**

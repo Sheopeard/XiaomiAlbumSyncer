@@ -196,7 +196,6 @@ function openAddDialog() {
 
 function openEditDialog(account: Account) {
   isEditMode.value = true
-  // 根据 update 接口定义，passToken 是必填的
   form.value = {
     id: account.id,
     userId: account.userId,
@@ -217,7 +216,8 @@ async function onSave() {
     })
     return
   }
-  if (!form.value.passToken) {
+  const passToken = form.value.passToken.trim()
+  if (!isEditMode.value && !passToken) {
     toast.add({
       severity: 'warn',
       summary: t('common.toast.warn'),
@@ -235,7 +235,7 @@ async function onSave() {
       await accountsStore.updateAccount(form.value.id, {
         userId: form.value.userId,
         nickname: finalNickname,
-        passToken: form.value.passToken,
+        passToken: passToken || undefined,
       })
       toast.add({
         severity: 'success',
@@ -247,7 +247,7 @@ async function onSave() {
       await accountsStore.createAccount({
         userId: form.value.userId,
         nickname: finalNickname,
-        passToken: form.value.passToken,
+        passToken,
       })
       toast.add({
         severity: 'success',

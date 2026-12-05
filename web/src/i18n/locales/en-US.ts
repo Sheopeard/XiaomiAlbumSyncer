@@ -802,7 +802,8 @@ const messages: typeof zh = {
       nicknamePlaceholder: 'Enter nickname',
       passTokenPlaceholder: 'Enter PassToken',
       passTokenPlaceholderEdit: 'Enter a new PassToken to change it',
-      passTokenNote: 'Note: updating the account requires providing the PassToken again.',
+      passTokenNote:
+        'Leave this blank to edit only the local nickname. Changing the account ID requires a new PassToken.',
       enterUserId: 'Please enter a UserId',
       enterPassToken: 'Please enter a PassToken',
       added: 'Account added',

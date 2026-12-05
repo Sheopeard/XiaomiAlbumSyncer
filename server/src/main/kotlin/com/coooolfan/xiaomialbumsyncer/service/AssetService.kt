@@ -257,12 +257,10 @@ class AssetService(private val sql: KSqlClient, private val api: XiaoMiApi, priv
             .associate {
                 it.remoteKey.toLong() to checkNotNull(it.assetCount) { "镜像扫描缺少相册 ${it.name} 的媒体数量" }
             }
-        val syncInfo = api.fetchAlbumSyncSnapshot(accountId, verifyComplete = true)
-            .filter { it.albumId in selectedIds }
-            .associateBy { it.albumId }
-        check(mediaCounts.keys == selectedIds && syncInfo.keys == selectedIds) {
+        check(mediaCounts.keys == selectedIds) {
             "无法确认所有已选相册都存在，镜像操作已暂停"
         }
+        val syncInfo = api.fetchAlbumSyncSnapshot(accountId, selectedIds).associateBy { it.albumId }
         return syncInfo.mapValues { (id, snapshot) -> MirrorAlbumSnapshot(snapshot, mediaCounts.getValue(id)) }
     }
 

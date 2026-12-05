@@ -771,7 +771,7 @@ export default {
       nicknamePlaceholder: '输入昵称',
       passTokenPlaceholder: '输入 PassToken',
       passTokenPlaceholderEdit: '如需修改，请输入新的 PassToken',
-      passTokenNote: '注意：更新账号信息时必须重新提供 PassToken。',
+      passTokenNote: '只修改本地昵称时可留空。修改账号 ID 时需要提供新的 PassToken。',
       enterUserId: '请输入 UserId',
       enterPassToken: '请输入 PassToken',
       added: '账号已添加',

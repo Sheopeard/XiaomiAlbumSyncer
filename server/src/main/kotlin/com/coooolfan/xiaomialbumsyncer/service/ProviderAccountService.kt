@@ -2,11 +2,13 @@ package com.coooolfan.xiaomialbumsyncer.service
 
 import com.coooolfan.xiaomialbumsyncer.model.dto.xiaomiCredentialsMapper
 import com.coooolfan.xiaomialbumsyncer.controller.ProviderAccountController.Companion.DEFAULT_PROVIDER_ACCOUNT
+import com.coooolfan.xiaomialbumsyncer.exception.BadRequestException
 import com.coooolfan.xiaomialbumsyncer.model.ProviderAccount
 import com.coooolfan.xiaomialbumsyncer.model.userId
 import com.coooolfan.xiaomialbumsyncer.model.provider
 import com.coooolfan.xiaomialbumsyncer.model.CloudProvider
 import com.coooolfan.xiaomialbumsyncer.model.dto.XiaomiAccountInput
+import com.coooolfan.xiaomialbumsyncer.model.dto.XiaomiAccountUpdateInput
 import com.coooolfan.xiaomialbumsyncer.xiaomicloud.TokenManager
 import org.babyfish.jimmer.sql.ast.mutation.SaveMode
 import org.babyfish.jimmer.sql.kt.ast.expression.eq
@@ -50,13 +52,29 @@ class ProviderAccountService(
         return create(XiaomiAccountInput(nickname = userId, passToken = passToken, userId = userId))
     }
 
-    /**
-     * 更新小米账号信息及凭据
-     */
-    fun update(account: ProviderAccount, fetcher: Fetcher<ProviderAccount>): ProviderAccount {
-        val existing = sql.findById(ProviderAccount::class, account.id)
-            ?: throw IllegalArgumentException("账号不存在，ID: ${account.id}")
+    fun update(id: Long, input: XiaomiAccountUpdateInput, fetcher: Fetcher<ProviderAccount>): ProviderAccount {
+        val existing = requireXiaomiAccount(id)
+        val userId = input.userId ?: existing.userId
+        val token = input.passToken?.takeIf(String::isNotBlank)
+        if (token != null) {
+            return update(XiaomiAccountInput(input.nickname, token, userId).toEntity(id), fetcher)
+        }
+        if (userId != existing.userId) throw BadRequestException("修改账号 ID 时需要提供新的 PassToken")
+        val rename = ProviderAccount {
+            this.id = id
+            nickname = input.nickname
+        }
+        return sql.saveCommand(rename, SaveMode.UPDATE_ONLY).execute(fetcher).modifiedEntity
+    }
+
+    private fun requireXiaomiAccount(id: Long): ProviderAccount {
+        val existing = sql.findById(ProviderAccount::class, id)
+            ?: throw IllegalArgumentException("账号不存在，ID: $id")
         require(existing.provider == CloudProvider.XIAOMI) { "请使用 iCloud 登录接口更新该账号" }
+        return existing
+    }
+
+    private fun update(account: ProviderAccount, fetcher: Fetcher<ProviderAccount>): ProviderAccount {
         val result = sql.saveCommand(account, SaveMode.UPDATE_ONLY).execute(fetcher)
         tokenManager.invalidateToken(account.id)
         return result.modifiedEntity

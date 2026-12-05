@@ -16,3 +16,6 @@ data class XiaomiAccountInput(val nickname: String, val passToken: String, val u
         credentials = xiaomiCredentialsMapper.writeValueAsString(mapOf("passToken" to passToken))
     }
 }
+
+/** 更新本地昵称。提供新凭据时才更新小米账号的登录信息。 */
+data class XiaomiAccountUpdateInput(val nickname: String, val passToken: String? = null, val userId: String? = null)

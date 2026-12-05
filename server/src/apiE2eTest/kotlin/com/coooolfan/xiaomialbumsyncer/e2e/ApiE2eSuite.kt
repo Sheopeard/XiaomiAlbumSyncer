@@ -107,6 +107,12 @@ class ApiE2eSuite {
             )
         ).expect(200)
 
+        val renamed = api.json(api.put("/api/account/$accountId", mapOf("nickname" to "Xiaomi Screenshots")).expect(200))
+        assertEquals("Xiaomi Screenshots", renamed.path("nickname").asText())
+        assertEquals("mock-user", renamed.path("userId").asText())
+        assertFalse(renamed.has("credentials"))
+        api.put("/api/account/$accountId", mapOf("nickname" to "Other", "userId" to "other-user")).expect(400)
+
         val albums = api.json(api.get("/api/album/latest/$accountId").expect(200))
         assertEquals(3, albums.size())
         val cameraAlbumId = findAlbumId(albums, "1")
@@ -1066,6 +1072,12 @@ class ApiE2eSuite {
             "name" to "Mirror E2E",
             "albumFullCount" to 0,
         )))
+        val unrelatedAlbumId = 30
+        mock.mutate(mapOf("operations" to listOf(mapOf(
+            "op" to "createAlbum",
+            "userId" to "mock-user",
+            "album" to mapOf("albumId" to unrelatedAlbumId, "name" to "Unselected album", "albumFullCount" to -1),
+        ))))
         mutate("addAssets", mapOf("assets" to listOf(photo)))
         val albums = api.json(api.get("/api/album/latest/$accountId").expect(200))
         val albumId = findAlbumId(albums, remoteAlbumId.toString())
@@ -1116,6 +1128,9 @@ class ApiE2eSuite {
         assertEquals(downloads, mock.routeCount("/mock/download/179"))
         api.delete("/api/crontab/$taskId").expect(200)
         mutate("deleteAlbum", emptyMap())
+        mock.mutate(mapOf("operations" to listOf(mapOf(
+            "op" to "deleteAlbum", "userId" to "mock-user", "albumId" to unrelatedAlbumId,
+        ))))
     }
 
     private fun awaitCompletedHistory(api: ApiClient, crontabId: Long, afterHistoryId: Long? = null): Long {
