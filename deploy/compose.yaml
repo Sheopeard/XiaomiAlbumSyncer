@@ -1,8 +1,9 @@
+# Source revision: d319c6b9ee3ee2d79219fea07c5eb4d42d28dcdc
 name: xiaomi-album-syncer-mirror
 
 services:
   app:
-    image: ghcr.io/sheopeard/xiaomi-album-syncer-mirror:preview
+    image: ghcr.io/sheopeard/xiaomi-album-syncer-mirror@sha256:95d0e4c0162cbdd62cb97f36d2c549a73e41cc6f3fe2a13b1f651e41e8b291ad
     ports:
       - "8234:8080"
     environment:
