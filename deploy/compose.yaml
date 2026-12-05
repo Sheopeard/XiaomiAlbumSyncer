@@ -1,18 +1,14 @@
-# Source revision: 0c2098222a6c14cad7126ce8189f56d1b00a905b
-name: xiaomi-album-syncer-mirror
+# Source revision: aeb8a0661429c62cc840ac3fadc6ebbaa9e8accc
+name: xiaomi-album-syncer
 
 services:
   app:
-    image: ghcr.io/sheopeard/xiaomi-album-syncer-mirror@sha256:324a43f7cf55d8d9bbc526ccbbdf28b7c7ece80e00583933f6e10bf7dbd2feb0
+    container_name: xiaomi-album-syncer
+    image: ghcr.io/sheopeard/xiaomi-album-syncer-mirror@sha256:68ff30482dab2a66b0b9ee12faef813eb6160fac2a98c1f91cbba20db92ad481
     ports:
-      - "8234:8080"
+      - "8232:8080"
     environment:
       TZ: Asia/Shanghai
-    volumes:
-      - mirror-db:/app/db
-      - mirror-photos:/app/download
+      WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-localhost}
+      WEBAUTHN_RP_NAME: ${WEBAUTHN_RP_NAME:-XiaomiAlbumSyncer}
     restart: unless-stopped
-
-volumes:
-  mirror-db:
-  mirror-photos:
