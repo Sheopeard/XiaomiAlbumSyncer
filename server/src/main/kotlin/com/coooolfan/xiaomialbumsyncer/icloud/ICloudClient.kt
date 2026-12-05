@@ -4,10 +4,12 @@ import com.coooolfan.xiaomialbumsyncer.utils.UA
 import com.coooolfan.xiaomialbumsyncer.utils.saveToFile
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.node.BooleanNode
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.slf4j.LoggerFactory
 import java.nio.file.Path
 import java.util.Base64
 import java.util.UUID
@@ -47,6 +49,7 @@ internal class ICloudClient(val credentials: ICloudCredentials, endpoints: Endpo
     // 协议体只有 Map、List 和标量。Kotlin 模块会去找 EmptyList、EmptyMap 的主构造，
     // 原生镜像里的 kotlin-reflect 解析不到这两个类。
     private val mapper = ObjectMapper()
+    private val log = LoggerFactory.getLogger(ICloudClient::class.java)
     private val auth = endpoints.auth
     private val setup = endpoints.setup
     private val home = endpoints.home
@@ -98,11 +101,29 @@ internal class ICloudClient(val credentials: ICloudCredentials, endpoints: Endpo
 
     @Synchronized fun verify(code: String) {
         require(Regex("[0-9]{6}").matches(code)) { "请输入六位 Apple 验证码" }
-        request("$auth/verify/trusteddevice/securitycode", mapOf("securityCode" to mapOf("code" to code)), authHeaders = true)
-        request("$auth/2sv/trust", method = "GET", authHeaders = true)
-        accountLogin()
-        mfaRequired = requiresMfa(accountData!!)
-        if (mfaRequired) throw ICloudApiException(409)
+        var step = "验证码校验"
+        try {
+            val verification = request(
+                "$auth/verify/trusteddevice/securitycode",
+                mapOf("securityCode" to mapOf("code" to code)),
+                authHeaders = true,
+                accepted = setOf(409),
+            )
+            // Apple 部分受信任设备验证会在 409 正文中给出验证码是否有效的判定。
+            if (verification.path("_httpStatus").asInt() == 409 &&
+                verification.at("/securityCode/valid") != BooleanNode.TRUE
+            ) throw ICloudApiException(409)
+
+            step = "设备信任"
+            request("$auth/2sv/trust", method = "GET", authHeaders = true)
+            step = "iCloud 会话确认"
+            accountLogin()
+            mfaRequired = requiresMfa(accountData!!)
+            if (mfaRequired) throw ICloudApiException(409)
+        } catch (e: ICloudApiException) {
+            log.warn("iCloud 双重认证停在{}步骤（HTTP {}）", step, e.status)
+            throw e
+        }
     }
 
     @Synchronized fun ensureAuthenticated(force: Boolean = false) {

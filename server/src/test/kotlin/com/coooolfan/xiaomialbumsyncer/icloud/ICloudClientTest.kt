@@ -10,9 +10,14 @@ import java.nio.file.Path
 import java.util.Base64
 
 class ICloudClientTest {
-    @Test fun verifiesChallengeAndRestoresSessionWithoutPasswordLogin() {
+    @Test fun verifiesChallengeAndRestoresSessionWithoutPasswordLogin() = verifiesChallenge(200)
+
+    @Test fun trustsTheSessionAfterAppleAcceptsTheCodeWithAConflictResponse() = verifiesChallenge(409)
+
+    private fun verifiesChallenge(verificationStatus: Int) {
         val mapper = jacksonObjectMapper()
         val requests = mutableListOf<String>()
+        var codeVerified = false
         var trusted = false
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/") { exchange ->
@@ -41,11 +46,15 @@ class ICloudClientTest {
                 "/auth/verify/trusteddevice/securitycode" -> {
                     if (exchange.requestMethod == "POST") {
                         assertEquals("123456", mapper.readTree(body).at("/securityCode/code").asText())
-                        trusted = true
-                    }
-                    emptyMap<String, String>()
+                        status = verificationStatus
+                        codeVerified = true
+                        if (status == 409) mapOf("securityCode" to mapOf("valid" to true))
+                        else emptyMap<String, String>()
+                    } else emptyMap<String, String>()
                 }
                 "/auth/2sv/trust" -> {
+                    assertTrue(codeVerified)
+                    trusted = true
                     exchange.responseHeaders.add("X-Apple-TwoSV-Trust-Token", "trust-token")
                     emptyMap<String, String>()
                 }
@@ -77,6 +86,37 @@ class ICloudClientTest {
             assertTrue(requests.contains("POST /setup/validate"))
             assertTrue(restored.login())
             assertEquals(1, requests.count { it == "PUT /auth/verify/trusteddevice/securitycode" })
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun doesNotTrustTheSessionWhenConflictLacksExplicitCodeAcceptance() {
+        listOf("{}", """{"securityCode":{"valid":false}}""", """{"securityCode":{"valid":"true"}}""")
+            .forEach(::assertCodeConflictRejected)
+    }
+
+    private fun assertCodeConflictRejected(verificationResponse: String) {
+        val requests = mutableListOf<String>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            requests += exchange.requestURI.path
+            exchange.requestBody.use { it.readAllBytes() }
+            val body = verificationResponse.toByteArray(Charsets.UTF_8)
+            exchange.sendResponseHeaders(409, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+        server.start()
+        try {
+            val root = "http://127.0.0.1:${server.address.port}"
+            val client = ICloudClient(
+                ICloudCredentials("test@example.com", "password", "com"),
+                ICloudClient.Endpoints("$root/auth", "$root/setup", root),
+            )
+            val rejected = assertThrows(ICloudApiException::class.java) { client.verify("123456") }
+            assertEquals(409, rejected.status)
+            assertEquals(listOf("/auth/verify/trusteddevice/securitycode"), requests)
         } finally {
             server.stop(0)
         }
