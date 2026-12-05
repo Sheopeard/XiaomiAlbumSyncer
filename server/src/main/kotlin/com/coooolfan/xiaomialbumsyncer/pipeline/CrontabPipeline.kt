@@ -88,6 +88,9 @@ class CrontabPipeline(
         crontabService.finishCrontabHistoryFetchedAllAssets(crontabHistory)
 
         val systemConfig = systemConfigService.getConfig(NORMAL_SYSTEM_CONFIG)
+        val completedPaths = if (mirror != null) {
+            crontabService.mirrorDownloadHistory(crontab.id).mapTo(mutableSetOf()) { it.filePath }
+        } else emptySet()
 
         var total = 0
         var success = 0
@@ -110,7 +113,9 @@ class CrontabPipeline(
                 assets.forEach { asset ->
                     if (inventory != null && asset.id !in inventory.assetIds) return@forEach
                     val mirrorPath = mirror?.downloadPath(asset)
-                    if (mirror != null && mirrorPath != null && !mirror.needsDownload(mirrorPath)) return@forEach
+                    if (mirror != null && mirrorPath != null &&
+                        !mirror.needsDownload(mirrorPath, mirrorPath.toString() in completedPaths)
+                    ) return@forEach
                     val detail = CrontabHistoryDetail.init(crontabHistory, asset, mirrorPath?.toString())
                     details.add(detail)
                 }

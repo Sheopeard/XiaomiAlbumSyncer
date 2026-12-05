@@ -32,11 +32,12 @@ internal class MirrorLibrary(targetPath: String, taskId: Long) {
         return photos.resolve(asset.album.id.toString()).resolve("${asset.id}_$lengthSafeName")
     }
 
-    fun needsDownload(path: Path): Boolean {
+    fun needsDownload(path: Path, recorded: Boolean): Boolean {
         ensureDirectories(path.parent)
         val archived = quarantine.resolve(photos.relativize(path))
         checkDirectories(archived.parent)
-        return !regularFile(path) && !regularFile(archived)
+        val existing = regularFile(path)
+        return !regularFile(archived) && (!existing || !recorded)
     }
 
     fun reconcile(

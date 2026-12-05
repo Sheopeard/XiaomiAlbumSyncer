@@ -99,6 +99,14 @@ jobs:
           mkdir -p "$RUNNER_TEMP/mirror-image"
           cp "${jars[0]}" "$RUNNER_TEMP/mirror-image/app.jar"
 
+      - name: Upload failed-test reports
+        if: failure() && steps.source.outputs.build == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: mirror-test-results
+          path: server/build/test-results/**/TEST-*.xml
+          if-no-files-found: ignore
+
       - uses: docker/setup-buildx-action@v3
         if: steps.source.outputs.build == 'true'
 

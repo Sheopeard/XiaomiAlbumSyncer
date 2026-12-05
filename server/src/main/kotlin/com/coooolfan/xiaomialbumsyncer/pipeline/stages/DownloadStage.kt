@@ -39,7 +39,8 @@ class DownloadStage(
         val tempPath = targetPath.resolveSibling("${targetPath.fileName}.${context.id}.tmp")
         cleanupTempFile(tempPath)
 
-        val downloaded = if (context.crontabHistory.crontab.config.skipExistingFile && Files.exists(targetPath)) {
+        val crontab = context.crontabHistory.crontab
+        val downloaded = if ((crontab.config.skipExistingFile || crontab.syncMode.isMirror) && Files.exists(targetPath)) {
             log.info("跳过已存在文件 {}", targetPath)
             true
         } else {
@@ -61,6 +62,7 @@ class DownloadStage(
             ok
         }
 
+        check(downloaded || !crontab.syncMode.isMirror) { "镜像下载期间云端资产变得不可用" }
         sql.executeUpdate(CrontabHistoryDetail::class) {
             set(table.downloadCompleted, true)
             set(table.filePath, targetPath.toString())
