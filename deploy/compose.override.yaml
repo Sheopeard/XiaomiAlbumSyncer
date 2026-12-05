@@ -2,6 +2,11 @@ services:
   app:
     volumes:
       - type: bind
+        source: ${XAS_DB_DIR:?Set XAS_DB_DIR in Arcane}
+        target: /app/db
+        bind:
+          create_host_path: false
+      - type: bind
         source: ${XAS_ICLOUD_DIR:?Set XAS_ICLOUD_DIR in Arcane}
         target: /app/iCloud
         bind:
