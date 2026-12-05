@@ -1,0 +1,13 @@
+services:
+  app:
+    volumes:
+      - type: bind
+        source: ${XAS_ICLOUD_DIR:?Set XAS_ICLOUD_DIR in Arcane}
+        target: /app/iCloud
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${XAS_XIAOMI_DIR:?Set XAS_XIAOMI_DIR in Arcane}
+        target: /app/xiaomi
+        bind:
+          create_host_path: false
