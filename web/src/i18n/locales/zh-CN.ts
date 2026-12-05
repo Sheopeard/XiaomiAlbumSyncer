@@ -407,6 +407,11 @@ export default {
       syncModeFull: '全量刷新',
       syncModeTimeline: '时间线比对',
       syncModeCursor: '位点增量',
+      syncModeMirrorPreview: '镜像预览',
+      syncModeMirror: '镜像',
+      syncModeMirrorPreviewHint: '下载到独立任务目录，列出拟隔离和恢复的文件。',
+      syncModeMirrorHint: '云端文件不再属于所选相册时，将任务下载的副本移入隔离目录。',
+      mirrorPathHint: '填写普通绝对目录。每个任务使用独立的 xas-mirror-任务编号 子目录。',
       syncModeFullHint: '每次同步枚举所选相册的全部资产。',
       syncModeTimelineHint: '通过对比上一次同步的相册时间线，将获取范围限定为存在变动的日期。',
       syncModeCursorHint:

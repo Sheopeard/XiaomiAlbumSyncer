@@ -15,4 +15,13 @@ enum class CrontabSyncMode {
 
     /** 按相册水位位点做记录级增量拉取，支持断点续拉 */
     CURSOR,
+
+    /** 全量扫描小米云相册，预览本地文件清理 */
+    MIRROR_PREVIEW,
+
+    /** 全量镜像小米云相册 */
+    MIRROR;
+
+    val isMirror: Boolean
+        get() = this == MIRROR_PREVIEW || this == MIRROR
 }

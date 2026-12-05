@@ -194,6 +194,8 @@ class ApiE2eSuite {
 
         api.delete("/api/crontab/$crontabId").expect(200)
 
+        executeMirrorWorkflow(api, mock, workDir, accountId, cameraAlbumId, config)
+
         executeCursorSyncWorkflow(
             api = api,
             mock = mock,
@@ -1036,6 +1038,76 @@ class ApiE2eSuite {
             ?.path("id")
             ?.asLong()
             ?: error("未找到 remoteKey=$remoteKey 的相册，响应: $albums")
+    }
+
+    private fun executeMirrorWorkflow(
+        api: ApiClient,
+        mock: MockXiaomiApiServer,
+        workDir: Path,
+        accountId: Long,
+        albumId: Long,
+        baseConfig: Map<String, Any?>,
+    ) {
+        val target = workDir.resolve("mirror-downloads")
+        val photo = mapOf(
+            "id" to 179,
+            "type" to "image",
+            "fileName" to "mirror-preview.jpg",
+            "dateTaken" to 1714651200000L,
+            "size" to mock.mediaBytes.size,
+            "sha1Mode" to "exact",
+            "contentPattern" to "xiaomi-album-syncer-api-e2e\n",
+        )
+        fun mutate(op: String, fields: Map<String, Any>) = mock.mutate(
+            mapOf("operations" to listOf(mapOf("op" to op, "userId" to "mock-user", "albumId" to 1) + fields))
+        )
+        mutate("addAssets", mapOf("assets" to listOf(photo)))
+
+        val config = baseConfig + mapOf("targetPath" to target.toString(), "notify" to false)
+        val task = api.json(api.post("/api/crontab", mapOf(
+            "name" to "Xiaomi mirror E2E",
+            "description" to "Mirror preview, quarantine and restore",
+            "enabled" to false,
+            "syncMode" to "MIRROR_PREVIEW",
+            "config" to config,
+            "accountId" to accountId,
+            "albumIds" to listOf(albumId),
+        )).expect(200))
+        val taskId = task.path("id").asLong()
+        fun execute(after: Long? = null): Long {
+            api.post("/api/crontab/$taskId/executions").expect(200)
+            return awaitCompletedHistory(api, taskId, after)
+        }
+
+        val firstHistory = execute()
+        val root = target.resolve("xas-mirror-$taskId")
+        val photos = root.resolve("photos/$albumId")
+        val live = Files.list(photos).use { entries ->
+            entries.filter { it.fileName.toString().endsWith("_mirror-preview.jpg") }.findFirst().orElseThrow()
+        }
+        val quarantined = root.resolve(".quarantine/$albumId").resolve(live.fileName)
+        val unmanaged = photos.resolve("interleaved-local-file.jpg")
+        Files.writeString(unmanaged, "local")
+
+        mutate("deleteAssets", mapOf("ids" to listOf(179)))
+        val previewHistory = execute(firstHistory)
+        assertTrue(Files.readString(root.resolve("mirror-status.txt")).contains("quarantine "))
+        assertTrue(Files.isRegularFile(live))
+        assertFalse(Files.exists(quarantined))
+
+        api.put("/api/crontab/$taskId", mapOf("syncMode" to "MIRROR")).expect(200)
+        val mirrorHistory = execute(previewHistory)
+        assertFalse(Files.exists(live))
+        assertArrayEquals(mock.mediaBytes, Files.readAllBytes(quarantined))
+        assertEquals("local", Files.readString(unmanaged))
+
+        val downloads = mock.routeCount("/mock/download/179")
+        mutate("addAssets", mapOf("assets" to listOf(photo)))
+        execute(mirrorHistory)
+        assertArrayEquals(mock.mediaBytes, Files.readAllBytes(live))
+        assertFalse(Files.exists(quarantined))
+        assertEquals(downloads, mock.routeCount("/mock/download/179"))
+        api.delete("/api/crontab/$taskId").expect(200)
     }
 
     private fun awaitCompletedHistory(api: ApiClient, crontabId: Long, afterHistoryId: Long? = null): Long {

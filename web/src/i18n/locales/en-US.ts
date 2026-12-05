@@ -413,6 +413,14 @@ const messages: typeof zh = {
       syncModeFull: 'Full refresh',
       syncModeTimeline: 'Timeline diff',
       syncModeCursor: 'Cursor sync',
+      syncModeMirrorPreview: 'Mirror preview',
+      syncModeMirror: 'Mirror',
+      syncModeMirrorPreviewHint:
+        'Download to a separate task folder and list proposed quarantines and restores.',
+      syncModeMirrorHint:
+        'Quarantine downloaded files when they leave all albums selected for the task.',
+      mirrorPathHint:
+        'Use an absolute directory. Each task gets a separate xas-mirror-task ID folder.',
       syncModeFullHint: 'Enumerates all assets of the selected albums on every sync.',
       syncModeTimelineHint:
         'Compares the album timeline from the previous sync and only fetches assets on dates that changed.',

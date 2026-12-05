@@ -44,13 +44,15 @@ class CrontabPipeline(
         // 对资产的刷新操作作为独立步骤执行，不混入后续的并发流，避免状态管理复杂化
         val crontabHistory = crontabService.createCrontabHistory(crontab)
 
-        when (crontab.syncMode) {
+        val mirror = if (crontab.syncMode.isMirror) MirrorLibrary(crontab.config.targetPath, crontab.id) else null
+        val inventory = when (crontab.syncMode) {
             CrontabSyncMode.CURSOR -> {
                 // 基线为本任务最近一次已提交的游标，按来源读取后续变化记录
                 val syncCursors = crontabService.getSyncCursorsHistory(crontabHistory)
                 if (media.isICloud(crontab.accountId))
                     assetService.refreshICloudAssetsByCursor(crontab, crontabHistory, syncCursors)
                 else assetService.refreshAssetsBySyncTag(crontab, crontabHistory, syncCursors)
+                null
             }
 
             CrontabSyncMode.TIMELINE -> {
@@ -68,9 +70,18 @@ class CrontabPipeline(
                     log.info("时间线对比模式可用，仅对有变更的日期进行刷新")
                     assetService.refreshAssetsByDiffTimeline(crontab, crontabHistory, albumTimelinesHistory)
                 }
+                null
             }
 
-            CrontabSyncMode.FULL -> assetService.refreshAssetsFull(crontab, crontabHistory)
+            CrontabSyncMode.FULL -> {
+                assetService.refreshAssetsFull(crontab, crontabHistory)
+                null
+            }
+
+            CrontabSyncMode.MIRROR_PREVIEW, CrontabSyncMode.MIRROR -> {
+                require(!media.isICloud(crontab.accountId)) { "镜像模式仅支持小米云相册" }
+                assetService.refreshMirrorAssets(crontab)
+            }
         }
 
         // 标记元数据枚举完成。
@@ -90,18 +101,22 @@ class CrontabPipeline(
                 val assets = assetService.getAssetsUndownloadByCrontab(
                     crontabHistory.crontab,
                     pageSize,
-                    lastId
+                    lastId,
+                    checkDownloadHistory = mirror == null,
                 )
 
                 val details = mutableListOf<CrontabHistoryDetail>()
 
                 assets.forEach { asset ->
-                    val detail = CrontabHistoryDetail.init(crontabHistory, asset)
+                    if (inventory != null && asset.id !in inventory.assetIds) return@forEach
+                    val mirrorPath = mirror?.downloadPath(asset)
+                    if (mirror != null && mirrorPath != null && !mirror.needsDownload(mirrorPath)) return@forEach
+                    val detail = CrontabHistoryDetail.init(crontabHistory, asset, mirrorPath?.toString())
                     details.add(detail)
                 }
 
                 // 2. 保存 CrontabHistoryDetail，落库
-                val details2Emit = crontabService.insertCrontabHistoryDetails(details)
+                val details2Emit = if (details.isEmpty()) emptyList() else crontabService.insertCrontabHistoryDetails(details)
 
                 currentRows = assets.size
                 if (currentRows != 0) lastId = assets.last().id
@@ -129,6 +144,14 @@ class CrontabPipeline(
             success++
             log.info("资产 {} 处理完成", context.asset.id)
         }.collect()
+
+        if (mirror != null && inventory != null && success == total) {
+            assetService.verifyMirrorInventory(crontab.accountId, inventory)
+            val preview = crontab.syncMode == CrontabSyncMode.MIRROR_PREVIEW
+            val report = mirror.reconcile(inventory, crontabService.mirrorDownloadHistory(crontab.id), crontab.config, preview)
+            log.info("镜像任务 {} preview={} 隔离 {} 恢复 {} 冲突 {}", crontab.id, preview,
+                report.quarantine.size, report.restore.size, report.conflicts.size)
+        }
 
         crontabService.finishCrontabHistory(crontabHistory)
 

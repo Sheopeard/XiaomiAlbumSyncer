@@ -41,8 +41,14 @@ export function buildSubmitConfig(form: LocalCronForm): CrontabConfig {
     ...form.config,
     // 禁用任务不校验表达式，提交时兜底默认值避免空串
     expression: form.config.expression.trim() || '0 0 23 * * ?',
-    targetPath: normalizeTargetPath(form.config.targetPath),
+    targetPath: isMirrorMode(form.syncMode)
+      ? form.config.targetPath.trim()
+      : normalizeTargetPath(form.config.targetPath),
   }
+}
+
+export function isMirrorMode(mode: CrontabSyncMode): boolean {
+  return mode === 'MIRROR' || mode === 'MIRROR_PREVIEW'
 }
 
 export function createDefaultCronConfig(defaultTz: string): CrontabConfig {

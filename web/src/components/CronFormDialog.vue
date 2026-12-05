@@ -22,6 +22,7 @@ import CronHelp from '@/components/CronHelp.vue'
 import CronExpressionBuilder from '@/components/CronExpressionBuilder.vue'
 import { parseCron } from '@/utils/cronBuilder'
 import type { CloudProvider, CrontabSyncMode } from '@/__generated/model/enums'
+import { isMirrorMode, targetBasePath } from '@/utils/crontabForm'
 import type { LocalCronForm } from '@/utils/crontabForm'
 
 const props = defineProps<{
@@ -77,10 +78,13 @@ const hasRecordingAlbum = computed(() =>
 )
 
 const isICloud = computed(() => selectedAccount.value?.provider === 'ICLOUD')
+const mirrorMode = computed(() => isMirrorMode(form.value.syncMode))
+const canMirror = computed(() => !isICloud.value && !hasRecordingAlbum.value)
 watch(
-  [isICloud, () => form.value.config.checkSha1],
-  ([value]) => {
+  [isICloud, () => form.value.config.checkSha1, canMirror],
+  ([value, , mirrorAllowed]) => {
     if (value && form.value.syncMode === 'TIMELINE') form.value.syncMode = 'CURSOR'
+    if (!mirrorAllowed && mirrorMode.value) form.value.syncMode = 'FULL'
     if (!value && form.value.config.checkSha1) {
       form.value.config = { ...form.value.config, checkSha1: false }
     }
@@ -98,9 +102,12 @@ const syncModeCards = computed(() =>
       ['FULL', 'Full', 'pi-database'],
       ['TIMELINE', 'Timeline', 'pi-history'],
       ['CURSOR', 'Cursor', 'pi-bolt'],
+      ['MIRROR_PREVIEW', 'MirrorPreview', 'pi-eye'],
+      ['MIRROR', 'Mirror', 'pi-images'],
     ] as const
   )
     .filter(([value]) => !isICloud.value || value !== 'TIMELINE')
+    .filter(([value]) => !isMirrorMode(value) || canMirror.value)
     .map(([value, key, icon]) => ({
       value,
       icon,
@@ -132,6 +139,13 @@ function goBack() {
 
 function selectSyncMode(mode: CrontabSyncMode) {
   form.value.syncMode = mode
+  if (isMirrorMode(mode)) {
+    form.value.config = {
+      ...form.value.config,
+      targetPath: targetBasePath(form.value.config.targetPath),
+    }
+    useExpressionPath.value = false
+  }
   nextStep()
 }
 
@@ -454,7 +468,7 @@ watch(
                 <label class="block text-[13px] font-medium text-slate-500 dark:text-slate-400">{{
                   t('cronform.field.targetPath')
                 }}</label>
-                <div class="flex items-center gap-2">
+                <div v-if="!mirrorMode" class="flex items-center gap-2">
                   <Button
                     v-if="useExpressionPath"
                     icon="pi pi-question-circle"
@@ -491,9 +505,11 @@ watch(
               </div>
               <div class="text-[13px] text-slate-500 dark:text-slate-400">
                 {{
-                  useExpressionPath
-                    ? t('cronform.field.targetPathExpressionHint')
-                    : t('cronform.field.targetPathHint')
+                  mirrorMode
+                    ? t('cronform.advanced.mirrorPathHint')
+                    : useExpressionPath
+                      ? t('cronform.field.targetPathExpressionHint')
+                      : t('cronform.field.targetPathHint')
                 }}
               </div>
               <Message

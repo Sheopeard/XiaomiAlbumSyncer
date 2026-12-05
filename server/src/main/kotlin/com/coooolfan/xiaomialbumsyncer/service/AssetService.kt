@@ -207,6 +207,47 @@ class AssetService(private val sql: KSqlClient, private val api: XiaoMiApi, priv
         }
     }
 
+    fun refreshMirrorAssets(crontab: Crontab): MirrorInventory {
+        val albums = crontabAlbums(crontab)
+        require(albums.isNotEmpty() && albums.size == crontab.albumIds.size) { "请选择有效的小米云相册" }
+        require(albums.none { it.isAudioAlbum() || it.accountId != crontab.accountId }) {
+            "镜像任务只能包含同一小米账号下的照片相册"
+        }
+        val selectedIds = albums.map { it.remoteKey.toLong() }.toSet()
+        fun snapshot(): Map<Long, AlbumSyncInfo> =
+            api.fetchAlbumSyncSnapshot(crontab.accountId, verifyComplete = true)
+                .filter { it.albumId in selectedIds }
+                .associateBy { it.albumId }
+
+        val before = snapshot()
+        check(before.keys == selectedIds) { "无法确认所有已选相册都存在，镜像操作已暂停" }
+
+        val assetIds = mutableSetOf<Long>()
+        val remoteKeys = mutableSetOf<String>()
+        for (album in albums) {
+            val expectedCount = before.getValue(album.remoteKey.toLong()).totalImageCount
+            val albumKeys = mutableSetOf<String>()
+            val count = api.fetchAssetsByAlbumId(album, verifyComplete = true) { assets ->
+                check(assets.all { it.remoteKey != "0" && albumKeys.add(it.remoteKey) }) {
+                    "镜像扫描返回了重复或无效的资产记录"
+                }
+                check(albumKeys.size.toLong() <= expectedCount) { "相册内容在扫描期间发生变化" }
+                media.saveAssets(assets).mapTo(assetIds) { it.id }
+            }
+            check(count == expectedCount) { "相册文件数量与云端快照不一致，镜像操作已暂停" }
+            remoteKeys.addAll(albumKeys)
+        }
+        check(snapshot() == before) { "相册内容在扫描期间发生变化，镜像操作已暂停" }
+        return MirrorInventory(assetIds, remoteKeys, before)
+    }
+
+    fun verifyMirrorInventory(accountId: Long, inventory: MirrorInventory) {
+        val selected = api.fetchAlbumSyncSnapshot(accountId, verifyComplete = true)
+            .filter { it.albumId in inventory.albumSnapshot }
+            .associateBy { it.albumId }
+        check(selected == inventory.albumSnapshot) { "相册内容在下载期间发生变化，镜像操作已暂停" }
+    }
+
     /**
      * 从 cursor 起按位点拉取单个相册，每页 UPSERT 后通过 commitCursor 提交续拉位点
      */
@@ -270,12 +311,13 @@ class AssetService(private val sql: KSqlClient, private val api: XiaoMiApi, priv
     fun getAssetsUndownloadByCrontab(
         crontab: Crontab,
         pageSize: Int,
-        lastId: Long
+        lastId: Long,
+        checkDownloadHistory: Boolean = true,
     ): List<Asset> {
         return sql.createQuery(Asset::class) {
             where(table.albumId valueIn crontab.albumIds)
             where(table.id gt lastId)
-            where(
+            if (checkDownloadHistory) where(
                 notExists(
                     subQuery(CrontabHistoryDetail::class) {
                         where(table.crontabHistory.crontabId eq crontab.id)
@@ -307,3 +349,9 @@ class AssetService(private val sql: KSqlClient, private val api: XiaoMiApi, priv
         return albumTimelines
     }
 }
+
+data class MirrorInventory(
+    val assetIds: Set<Long>,
+    val remoteKeys: Set<String>,
+    val albumSnapshot: Map<Long, AlbumSyncInfo>,
+)

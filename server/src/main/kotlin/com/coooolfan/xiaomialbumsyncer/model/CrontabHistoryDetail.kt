@@ -47,13 +47,14 @@ interface CrontabHistoryDetail {
 
         fun init(
             history: CrontabHistory,
-            asset: Asset
+            asset: Asset,
+            mirrorPath: String? = null,
         ): CrontabHistoryDetail {
             return CrontabHistoryDetail {
                 this.crontabHistory = history
                 this.downloadTime = Instant.now()
                 this.asset = asset
-                this.filePath = genFilePath(history, asset)
+                this.filePath = mirrorPath ?: genFilePath(history, asset)
                 this.downloadCompleted = false
                 this.sha1Verified = !history.crontab.config.checkSha1
                 this.exifFilled = !history.crontab.config.rewriteExifTime

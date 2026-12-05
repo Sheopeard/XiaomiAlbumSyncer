@@ -77,7 +77,12 @@ class XiaoMiApi(private val tokenManager: TokenManager) {
      * 流式获取相册资源，每获取一页就调用 handler 处理，避免大相册内存溢出
      * @return 总资源数量
      */
-    fun fetchAssetsByAlbumId(album: Album, day: LocalDate? = null, handler: (List<Asset>) -> Unit): Long {
+    fun fetchAssetsByAlbumId(
+        album: Album,
+        day: LocalDate? = null,
+        verifyComplete: Boolean = false,
+        handler: (List<Asset>) -> Unit,
+    ): Long {
         var totalCount = 0L
         var pageNum = 0
         var hasMorePages = true
@@ -100,6 +105,12 @@ class XiaoMiApi(private val tokenManager: TokenManager) {
                     responseTree.at("/data/list")
                 else
                     responseTree.at("/data/galleries")
+            val lastPage = responseTree.at("/data/isLastPage")
+            if (verifyComplete) {
+                responseTree.throwIfBizError()
+                check(assetArrayJson.isArray && lastPage.isBoolean) { "镜像扫描返回了不完整的相册分页" }
+                check(lastPage.asBoolean() || !assetArrayJson.isEmpty) { "镜像扫描遇到空的非末页" }
+            }
 
             log.info("解析用户 ${album.accountId} 的相册 ${album.name} ID=${album.remoteKey}${if (day != null) " day=$day" else ""} 第 ${pageNum + 1} 页数据，此页共 ${assetArrayJson.size()} 个资源")
 
@@ -111,11 +122,11 @@ class XiaoMiApi(private val tokenManager: TokenManager) {
             totalCount += pageAssets.size
 
 
-            hasMorePages = shouldFetchNextAssetPage(
+            hasMorePages = if (verifyComplete) !lastPage.asBoolean() else shouldFetchNextAssetPage(
                 audioAlbum = album.isAudioAlbum(),
                 assetCount = assetArrayJson.size(),
                 pageSize = pageSize,
-                isLastPage = responseTree.at("/data/isLastPage").asBoolean(),
+                isLastPage = lastPage.asBoolean(),
             )
             pageNum++
         }
@@ -137,11 +148,22 @@ class XiaoMiApi(private val tokenManager: TokenManager) {
      * 获取相册级水位快照（/gallery/album/full），用于位点同步模式的变更预检。
      * 每次返回全量相册快照，无分页。
      */
-    fun fetchAlbumSyncSnapshot(accountId: Long): List<AlbumSyncInfo> {
+    fun fetchAlbumSyncSnapshot(accountId: Long, verifyComplete: Boolean = false): List<AlbumSyncInfo> {
         val responseTree = getJson(accountId, apiProperties.url("gallery/album/full?ts=${System.currentTimeMillis()}"))
         responseTree.throwIfBizError()
 
-        return responseTree.at("/data/albums").mapNotNull {
+        val albums = responseTree.at("/data/albums")
+        if (verifyComplete) {
+            check(albums.isArray && albums.all {
+                it.hasNonNull("albumId") &&
+                    it.path("incrementalTag").asText().isNotBlank() &&
+                    it.path("totalImageCount").asLong(-1) >= 0
+            }) { "镜像扫描返回了不完整的相册快照" }
+            check(albums.map { it.path("albumId").asLong() }.distinct().size == albums.size()) {
+                "镜像扫描返回了重复的相册"
+            }
+        }
+        return albums.mapNotNull {
             val albumId = it.get("albumId")?.asLong() ?: return@mapNotNull null
             AlbumSyncInfo(
                 albumId = albumId,

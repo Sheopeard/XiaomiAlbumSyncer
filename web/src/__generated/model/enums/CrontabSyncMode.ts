@@ -10,7 +10,15 @@ export const CrontabSyncMode_CONSTANTS = [
     /**
      * 按相册水位位点做记录级增量拉取，支持断点续拉
      */
-    'CURSOR'
+    'CURSOR',
+    /**
+     * 全量扫描小米云相册，预览本地文件清理
+     */
+    'MIRROR_PREVIEW',
+    /**
+     * 全量镜像小米云相册
+     */
+    'MIRROR'
 ] as const;
 /**
  * 定时任务的资产元数据刷新模式

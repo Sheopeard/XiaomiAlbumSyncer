@@ -39,9 +39,12 @@ class CrontabService(private val sql: KSqlClient) {
     }
 
     private fun validateSyncMode(accountId: Long, mode: CrontabSyncMode) {
-        require(mode != CrontabSyncMode.TIMELINE || sql.findById(ProviderAccount::class, accountId)?.provider != CloudProvider.ICLOUD) {
+        if (mode == CrontabSyncMode.FULL || mode == CrontabSyncMode.CURSOR) return
+        val provider = sql.findById(ProviderAccount::class, accountId)?.provider
+        require(mode != CrontabSyncMode.TIMELINE || provider != CloudProvider.ICLOUD) {
             "iCloud 不支持时间线同步，请选择全量或位点增量"
         }
+        require(!mode.isMirror || provider == CloudProvider.XIAOMI) { "镜像模式仅支持小米云相册" }
     }
 
     fun queryCrontab(fetcher: Fetcher<Crontab>): List<Crontab> {
@@ -219,6 +222,20 @@ class CrontabService(private val sql: KSqlClient) {
             })
         }
     }
+
+    fun mirrorDownloadHistory(crontabId: Long): List<CrontabHistoryDetail> =
+        sql.executeQuery(CrontabHistoryDetail::class) {
+            where(table.crontabHistory.crontabId eq crontabId)
+            where(table.downloadCompleted eq true)
+            select(table.fetchBy {
+                filePath()
+                asset {
+                    remoteKey()
+                    type()
+                    album { name() }
+                }
+            })
+        }
 
     fun finishCrontabHistoryFetchedAllAssets(crontabHistory: CrontabHistory) {
         sql.executeUpdate(CrontabHistory::class) {

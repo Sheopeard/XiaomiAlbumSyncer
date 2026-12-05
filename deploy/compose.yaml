@@ -1,0 +1,17 @@
+name: xiaomi-album-syncer-mirror
+
+services:
+  app:
+    image: ghcr.io/sheopeard/xiaomi-album-syncer-mirror:preview
+    ports:
+      - "8234:8080"
+    environment:
+      TZ: Asia/Shanghai
+    volumes:
+      - mirror-db:/app/db
+      - mirror-photos:/app/download
+    restart: unless-stopped
+
+volumes:
+  mirror-db:
+  mirror-photos:
