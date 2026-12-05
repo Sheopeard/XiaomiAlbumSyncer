@@ -16,6 +16,7 @@ const props = withDefaults(
   defineProps<{
     visible: boolean
     history: CrontabHistory | null
+    historyRunning: boolean
     rows: ReadonlyArray<CrontabHistoryDetail>
     pageIndex: number
     pageSize: number
@@ -71,7 +72,8 @@ const historyStatus = computed(() => {
   if (!history) return { severity: 'secondary' as const, label: t('schedule.status.unknown') }
   if (history.isCompleted)
     return { severity: 'success' as const, label: t('schedule.status.completed') }
-  if (!history.endTime) return { severity: 'info' as const, label: t('schedule.status.running') }
+  if (props.historyRunning)
+    return { severity: 'info' as const, label: t('schedule.status.running') }
   return { severity: 'warn' as const, label: t('schedule.status.terminated') }
 })
 

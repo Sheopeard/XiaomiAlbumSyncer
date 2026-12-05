@@ -201,11 +201,15 @@ func (s *Server) albumFull(w http.ResponseWriter, r *http.Request) {
 	albums := make([]map[string]any, 0, len(ids))
 	for _, id := range ids {
 		album := account.GalleryAlbums[id]
+		count := len(album.Assets)
+		if album.AlbumFullCount != nil {
+			count = *album.AlbumFullCount
+		}
 		albums = append(albums, map[string]any{
 			"albumId":         album.AlbumID,
 			"name":            album.Name,
 			"incrementalTag":  strconv.Itoa(len(album.Changes)),
-			"totalImageCount": len(album.Assets),
+			"totalImageCount": count,
 			"lastUpdateTime":  album.LastUpdateTime,
 		})
 	}

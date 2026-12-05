@@ -25,6 +25,7 @@ type GalleryAlbumSpec struct {
 	LastUpdateTime int64              `json:"lastUpdateTime,omitempty"`
 	Assets         []GalleryAssetSpec `json:"assets,omitempty"`
 	Generate       *GeneratorSpec     `json:"generate,omitempty"`
+	AlbumFullCount *int               `json:"albumFullCount,omitempty"`
 }
 
 type GalleryAssetSpec struct {
@@ -139,6 +140,7 @@ type GalleryAlbum struct {
 	LastUpdateTime int64
 	Assets         map[int64]*GalleryAsset
 	Changes        []*AlbumChange
+	AlbumFullCount *int
 }
 
 type Account struct {

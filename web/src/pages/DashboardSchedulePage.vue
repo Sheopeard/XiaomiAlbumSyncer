@@ -188,6 +188,21 @@ const anyExecDialogVisible = computed(
     showClearHistoryVisible.value,
 )
 const selectedHistory = ref<CrontabHistory | null>(null)
+const currentSelectedHistory = computed(() => {
+  const selected = selectedHistory.value
+  if (!selected) return null
+  return (
+    crontabs.value.flatMap((task) => task.histories).find((run) => run.id === selected.id) ??
+    selected
+  )
+})
+const selectedHistoryRunning = computed(
+  () =>
+    selectedHistory.value != null &&
+    crontabs.value.some(
+      (task) => task.running && task.histories[0]?.id === selectedHistory.value?.id,
+    ),
+)
 const historyDetailRows = ref<ReadonlyArray<CrontabHistoryDetail>>([])
 const historyDetailsPageIndex = ref(0)
 const historyDetailsPageSize = ref(10)
@@ -424,7 +439,8 @@ watch(showHistoryDetailsDialog, (visible) => {
     <CrontabHistoryDetailsDialog
       v-if="showHistoryDetailsDialog"
       v-model:visible="showHistoryDetailsDialog"
-      :history="selectedHistory"
+      :history="currentSelectedHistory"
+      :history-running="selectedHistoryRunning"
       :rows="historyDetailRows"
       :page-index="historyDetailsPageIndex"
       :page-size="historyDetailsPageSize"

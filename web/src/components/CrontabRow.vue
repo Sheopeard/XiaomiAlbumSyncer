@@ -208,26 +208,32 @@ function openHistoryGroup(g: CrontabHistoryGroup) {
   })
 }
 
-const lastRunStatus = computed(() => {
-  const h = lastHistory.value
-  if (!h) return null
-  if (h.isCompleted)
+function runStatus(historyId: number, completed: boolean) {
+  if (completed)
     return {
       label: t('schedule.status.completed'),
       class: 'text-emerald-700 dark:text-emerald-400',
       dot: 'bg-emerald-500',
+      severity: 'success' as const,
     }
-  if (!h.endTime)
+  if (props.crontab.running && lastHistory.value?.id === historyId)
     return {
       label: t('schedule.status.running'),
       class: 'text-blue-700 dark:text-blue-400',
       dot: 'bg-blue-500',
+      severity: 'info' as const,
     }
   return {
     label: t('schedule.status.terminated'),
     class: 'text-amber-700 dark:text-amber-400',
     dot: 'bg-amber-500',
+    severity: 'warn' as const,
   }
+}
+
+const lastRunStatus = computed(() => {
+  const h = lastHistory.value
+  return h ? runStatus(h.id, h.isCompleted) : null
 })
 
 const enabledOptionTags = computed(() => {
@@ -785,7 +791,7 @@ onUnmounted(() => {
                 <div class="flex min-w-0 items-center gap-2">
                   <span
                     class="h-1.5 w-1.5 shrink-0 rounded-full"
-                    :class="g.endTime ? 'bg-emerald-500' : 'bg-blue-500'"
+                    :class="runStatus(g.historyId, g.endTime != null).dot"
                   />
                   <span class="truncate text-[13px] text-slate-700 dark:text-slate-200">
                     {{ formatTime(g.startTime) }} → {{ formatTime(g.endTime) }}
@@ -800,10 +806,12 @@ onUnmounted(() => {
                     }}
                   </span>
                   <Tag
-                    :severity="g.runCount > 1 ? 'secondary' : g.endTime ? 'success' : 'info'"
-                    :value="
-                      g.endTime ? t('schedule.status.completed') : t('schedule.status.running')
+                    :severity="
+                      g.runCount > 1
+                        ? 'secondary'
+                        : runStatus(g.historyId, g.endTime != null).severity
                     "
+                    :value="runStatus(g.historyId, g.endTime != null).label"
                     class="!h-6 !px-2 !text-[13px]"
                   />
                 </div>

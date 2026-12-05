@@ -1061,7 +1061,11 @@ class ApiE2eSuite {
         fun mutate(op: String, fields: Map<String, Any>) = mock.mutate(
             mapOf("operations" to listOf(mapOf("op" to op, "userId" to "mock-user", "albumId" to remoteAlbumId) + fields))
         )
-        mutate("createAlbum", mapOf("album" to mapOf("albumId" to remoteAlbumId, "name" to "Mirror E2E")))
+        mutate("createAlbum", mapOf("album" to mapOf(
+            "albumId" to remoteAlbumId,
+            "name" to "Mirror E2E",
+            "albumFullCount" to 0,
+        )))
         mutate("addAssets", mapOf("assets" to listOf(photo)))
         val albums = api.json(api.get("/api/album/latest/$accountId").expect(200))
         val albumId = findAlbumId(albums, remoteAlbumId.toString())

@@ -228,6 +228,7 @@ func applyMutation(data *runtimeData, seed int64, op MutationOperation) ([]int64
 			return nil, fmt.Errorf("album %d already exists", op.Album.AlbumID)
 		}
 		account.GalleryAlbums[op.Album.AlbumID] = &GalleryAlbum{AlbumID: op.Album.AlbumID, Name: op.Album.Name, LastUpdateTime: data.Clock, Assets: map[int64]*GalleryAsset{}}
+		account.GalleryAlbums[op.Album.AlbumID].AlbumFullCount = op.Album.AlbumFullCount
 		return []int64{op.Album.AlbumID}, nil
 	case "updateAlbum":
 		album := account.GalleryAlbums[op.AlbumID]
@@ -669,6 +670,7 @@ func cloneAccount(account *Account) *Account {
 	copyAccount := &Account{UserID: account.UserID, PassToken: account.PassToken, ServiceToken: account.ServiceToken, GalleryAlbums: map[int64]*GalleryAlbum{}, Recordings: map[int64]*Recording{}}
 	for id, album := range account.GalleryAlbums {
 		copyAlbum := &GalleryAlbum{AlbumID: album.AlbumID, Name: album.Name, LastUpdateTime: album.LastUpdateTime, Assets: map[int64]*GalleryAsset{}}
+		copyAlbum.AlbumFullCount = album.AlbumFullCount
 		for assetID, asset := range album.Assets {
 			value := *asset
 			copyAlbum.Assets[assetID] = &value

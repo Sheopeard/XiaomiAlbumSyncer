@@ -31,25 +31,37 @@ class XiaoMiApi(private val tokenManager: TokenManager) {
 
     private val log = LoggerFactory.getLogger(XiaoMiApi::class.java)
 
-    fun fetchAllAlbums(accountId: Long): List<Album> {
+    fun fetchAllAlbums(accountId: Long, verifyComplete: Boolean = false): List<Album> {
         val allAlbums = mutableListOf<Album>()
+        val albumIds = mutableSetOf<Long>()
         var pageNum = 0
         var hasMorePages = true
 
         while (hasMorePages) {
             val responseTree = getJson(accountId, apiProperties.url("gallery/user/album/list?ts=${System.currentTimeMillis()}&pageNum=$pageNum&pageSize=10&isShared=false&numOfThumbnails=1"))
             val albumArrayJson = responseTree.at("/data/albums")
+            val lastPage = responseTree.at("/data/isLastPage")
+            if (verifyComplete) {
+                responseTree.throwIfBizError()
+                check(albumArrayJson.isArray && lastPage.isBoolean) { "镜像扫描返回了不完整的相册列表" }
+                check(lastPage.asBoolean() || !albumArrayJson.isEmpty) { "镜像扫描遇到空的相册列表非末页" }
+            }
 
             log.info("解析第 ${pageNum + 1} 页相册数据，此页共 ${albumArrayJson.size()} 个相册")
             // 处理当前页数据
             for (albumJson in albumArrayJson) {
+                if (verifyComplete) {
+                    check(albumJson.path("albumId").asLong(-1) >= 0) { "镜像扫描返回了无效的相册 ID" }
+                }
                 val albumId = albumJson.get("albumId").asLong()
+                if (verifyComplete) check(albumIds.add(albumId)) { "镜像扫描返回了重复的相册" }
                 allAlbums.add(Album {
                     remoteKey = albumId.toString()
                     name = XIAOMI_ALBUM_NAME_BY_ID[albumId]
                         ?: albumJson.get("name")?.asText()
                         ?: "Unknown Album"
-                    assetCount = albumJson.get("mediaCount")?.asLong()
+                    assetCount = if (verifyComplete) albumJson.path("mediaCount").asLong(-1).takeIf { it >= 0 }
+                    else albumJson.get("mediaCount")?.asLong()
                     lastUpdateTime = albumJson.get("lastUpdateTime")?.let { Instant.ofEpochMilli(it.asLong()) }
                     this.accountId = accountId
                     shadow = false
@@ -57,7 +69,7 @@ class XiaoMiApi(private val tokenManager: TokenManager) {
             }
 
             // 检查是否还有更多页面
-            hasMorePages = !responseTree.at("/data/isLastPage").asBoolean()
+            hasMorePages = !lastPage.asBoolean()
             pageNum++
         }
 
