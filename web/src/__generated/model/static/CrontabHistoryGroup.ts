@@ -23,4 +23,9 @@ export interface CrontabHistoryGroup {
      * 组内资产明细总数
      */
     readonly detailsCount: number;
+    readonly downloadCount?: number | undefined;
+    readonly mirrorQuarantinedCount?: number | undefined;
+    readonly mirrorPurgedCount?: number | undefined;
+    readonly mirrorRestoredCount?: number | undefined;
+    readonly mirrorPreviewCount?: number | undefined;
 }

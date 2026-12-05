@@ -77,6 +77,12 @@ class NotifyService(private val sql: KSqlClient) {
 
         val totalCounts = sql.createQuery(CrontabHistoryDetail::class) {
             where(table.crontabHistoryId valueIn historyIds)
+            where(
+                or(
+                    table.message.isNull(),
+                    (table.message.asNonNull() like "[MIRROR:%").not(),
+                )
+            )
             groupBy(table.crontabHistoryId)
             select(table.crontabHistoryId, count(table))
         }.execute().associate { it._1 to it._2 }

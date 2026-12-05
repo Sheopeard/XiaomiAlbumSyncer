@@ -11,6 +11,8 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.FileTime
+import java.time.Duration
 import java.time.Instant
 
 class MirrorLibraryTest {
@@ -54,12 +56,15 @@ class MirrorLibraryTest {
         val previewReport = library.reconcile(inventory, history, config, preview = true)
         assertEquals(listOf(Path.of("10/102_deleted.jpg")), previewReport.quarantine)
         assertTrue(previewReport.restore.isEmpty())
+        assertTrue(previewReport.purge.isEmpty())
         assertTrue(previewReport.conflicts.isEmpty())
+        assertEquals(listOf(MirrorActionKind.PREVIEW_QUARANTINE), previewReport.actions.map { it.kind })
         assertTrue(Files.isRegularFile(deletedPath))
         assertTrue(Files.isRegularFile(unselectedPath))
 
         val mirrorReport = library.reconcile(inventory, history, config, preview = false)
         assertEquals(listOf(Path.of("10/102_deleted.jpg")), mirrorReport.quarantine)
+        assertEquals(listOf(MirrorActionKind.QUARANTINE), mirrorReport.actions.map { it.kind })
         assertFalse(Files.exists(deletedPath))
         assertTrue(Files.isRegularFile(keptPath))
         assertTrue(Files.isRegularFile(unselectedPath))
@@ -75,7 +80,128 @@ class MirrorLibraryTest {
         val restoreReport = library.reconcile(restoreInventory, history, config, preview = false)
         assertTrue(restoreReport.quarantine.isEmpty())
         assertEquals(listOf(Path.of("10/102_deleted.jpg")), restoreReport.restore)
+        assertEquals(listOf(MirrorActionKind.RESTORE), restoreReport.actions.map { it.kind })
         assertTrue(Files.isRegularFile(deletedPath))
+        assertFalse(Files.exists(quarantinedPath))
+    }
+
+    @Test
+    fun `reconcile retains quarantined file until retention days elapse and purges after 30 days`() {
+        val taskId = 9L
+        val library = MirrorLibrary(tempDir.toString(), taskId)
+        val album = buildAlbum(id = 12L, remoteKey = "2", name = "Screenshots")
+        val asset = buildAsset(id = 104L, remoteKey = "1004", fileName = "old.jpg", album = album)
+        val livePath = library.downloadPath(asset)
+        Files.createDirectories(livePath.parent)
+        Files.writeString(livePath, "content")
+
+        val history = listOf(historyDetail(asset, livePath))
+        val emptyInventory = MirrorInventory(
+            assetIds = emptySet(),
+            albumRemoteKeys = mapOf(album.id to emptySet()),
+            albums = listOf(album),
+            albumSnapshot = mapOf(2L to MirrorAlbumSnapshot(AlbumSyncInfo(2L, "tag-4", 0L), mediaCount = 0L)),
+        )
+
+        val t0 = Instant.parse("2026-11-01T00:00:00Z")
+        val defaultConfig = buildConfig(tempDir.toString(), quarantineAutoCleanDays = null)
+        library.reconcile(emptyInventory, history, defaultConfig, preview = false, now = t0)
+        val quarantinedPath = tempDir.resolve("xas-mirror-$taskId/.quarantine/12/104_old.jpg")
+        assertTrue(Files.isRegularFile(quarantinedPath))
+
+        // 未开启自动清理时，超过 30 天仍保留
+        val retainedReport = library.reconcile(
+            emptyInventory,
+            history,
+            defaultConfig,
+            preview = false,
+            now = t0.plus(Duration.ofDays(40)),
+        )
+        assertTrue(retainedReport.purge.isEmpty())
+        assertTrue(Files.isRegularFile(quarantinedPath))
+
+        // 开启 30 天自动清理：29 天仍保留，30 天在 preview 下仅预告，正式模式删除
+        val cleanConfig = buildConfig(tempDir.toString(), quarantineAutoCleanDays = 30)
+        val day29 = library.reconcile(
+            emptyInventory,
+            history,
+            cleanConfig,
+            preview = false,
+            now = t0.plus(Duration.ofDays(29)),
+        )
+        assertTrue(day29.purge.isEmpty())
+        assertTrue(Files.isRegularFile(quarantinedPath))
+
+        val day30Preview = library.reconcile(
+            emptyInventory,
+            history,
+            cleanConfig,
+            preview = true,
+            now = t0.plus(Duration.ofDays(30)),
+        )
+        assertEquals(listOf(Path.of("12/104_old.jpg")), day30Preview.purge)
+        assertEquals(listOf(MirrorActionKind.PREVIEW_PURGE), day30Preview.actions.map { it.kind })
+        assertTrue(Files.isRegularFile(quarantinedPath))
+
+        val day30Mirror = library.reconcile(
+            emptyInventory,
+            history,
+            cleanConfig,
+            preview = false,
+            now = t0.plus(Duration.ofDays(30)),
+        )
+        assertEquals(listOf(Path.of("12/104_old.jpg")), day30Mirror.purge)
+        assertEquals(listOf(MirrorActionKind.PURGE), day30Mirror.actions.map { it.kind })
+        assertFalse(Files.exists(quarantinedPath))
+        val indexContent = Files.readString(tempDir.resolve("xas-mirror-$taskId/.quarantine-index.txt"))
+        assertFalse(indexContent.contains("12/104_old.jpg"))
+    }
+
+    @Test
+    fun `reconcile backfills timestamp for pre-existing quarantined file without immediate purge`() {
+        val taskId = 10L
+        val library = MirrorLibrary(tempDir.toString(), taskId)
+        val album = buildAlbum(id = 13L, remoteKey = "2", name = "Screenshots")
+        val asset = buildAsset(id = 105L, remoteKey = "1005", fileName = "legacy.jpg", album = album)
+        val livePath = library.downloadPath(asset)
+        val quarantinedPath = tempDir.resolve("xas-mirror-$taskId/.quarantine/13/105_legacy.jpg")
+        Files.createDirectories(quarantinedPath.parent)
+        Files.writeString(quarantinedPath, "legacy")
+        // 即使文件 mtime 是两年前（如开启了重写文件时间），首次观测也不得立即删除
+        Files.setLastModifiedTime(quarantinedPath, FileTime.from(Instant.parse("2023-01-01T00:00:00Z")))
+
+        val history = listOf(historyDetail(asset, livePath))
+        val emptyInventory = MirrorInventory(
+            assetIds = emptySet(),
+            albumRemoteKeys = mapOf(album.id to emptySet()),
+            albums = listOf(album),
+            albumSnapshot = mapOf(2L to MirrorAlbumSnapshot(AlbumSyncInfo(2L, "tag-5", 0L), mediaCount = 0L)),
+        )
+        val cleanConfig = buildConfig(tempDir.toString(), quarantineAutoCleanDays = 30)
+        val firstSeen = Instant.parse("2026-12-05T12:00:00Z")
+
+        val firstRun = library.reconcile(emptyInventory, history, cleanConfig, preview = false, now = firstSeen)
+        assertTrue(firstRun.purge.isEmpty())
+        assertTrue(Files.isRegularFile(quarantinedPath))
+
+        val day29 = library.reconcile(
+            emptyInventory,
+            history,
+            cleanConfig,
+            preview = false,
+            now = firstSeen.plus(Duration.ofDays(29)),
+        )
+        assertTrue(day29.purge.isEmpty())
+        assertTrue(Files.isRegularFile(quarantinedPath))
+
+        val day30 = library.reconcile(
+            emptyInventory,
+            history,
+            cleanConfig,
+            preview = false,
+            now = firstSeen.plus(Duration.ofDays(30)),
+        )
+        assertEquals(listOf(Path.of("13/105_legacy.jpg")), day30.purge)
         assertFalse(Files.exists(quarantinedPath))
     }
 
@@ -104,12 +230,14 @@ class MirrorLibraryTest {
 
         assertTrue(report.quarantine.isEmpty())
         assertTrue(report.restore.isEmpty())
+        assertTrue(report.purge.isEmpty())
         assertEquals(listOf(Path.of("11/103_dup.jpg")), report.conflicts)
+        assertEquals(listOf(MirrorActionKind.CONFLICT), report.actions.map { it.kind })
         assertTrue(Files.isRegularFile(livePath))
         assertTrue(Files.isRegularFile(quarantinedPath))
     }
 
-    private fun buildConfig(targetPath: String) = CrontabConfig(
+    private fun buildConfig(targetPath: String, quarantineAutoCleanDays: Int? = null) = CrontabConfig(
         expression = "0 0 * * * ?",
         timeZone = "UTC",
         targetPath = targetPath,
@@ -119,6 +247,7 @@ class MirrorLibraryTest {
         rewriteExifTimeZone = null,
         downloadAudios = false,
         notify = false,
+        quarantineAutoCleanDays = quarantineAutoCleanDays,
     )
 
     private fun buildAlbum(id: Long, remoteKey: String, name: String) = Album {

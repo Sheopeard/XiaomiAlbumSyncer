@@ -163,6 +163,7 @@ export default {
       skipExisting: '跳过已存在',
       rewriteFsTime: '重写文件时间',
       sha1: 'SHA1 校验',
+      quarantineClean: '隔离清理 {n} 天',
     },
     row: {
       toggleHintEnabled: '已启用，点击禁用',
@@ -191,6 +192,10 @@ export default {
       noHistory: '暂无历史',
       checks: '{n} 次检查',
       assets: '{n} 个资产',
+      quarantined: '隔离 {n}',
+      purged: '清理 {n}',
+      restored: '恢复 {n}',
+      previewActions: '预演 {n}',
       justNow: '刚刚',
       minutesAgo: '{n} 分钟前',
       hoursAgo: '{n} 小时前',
@@ -253,6 +258,15 @@ export default {
       colExif: 'EXIF',
       colFsTime: '文件时间',
       colMessage: '消息',
+      mirrorAction: {
+        quarantine: '已隔离',
+        purge: '已清理',
+        restore: '已恢复',
+        previewQuarantine: '拟隔离',
+        previewPurge: '拟清理',
+        previewRestore: '拟恢复',
+        conflict: '冲突',
+      },
     },
     toast: {
       updated: '已更新',
@@ -412,6 +426,10 @@ export default {
       syncModeMirrorPreviewHint: '下载到独立任务目录，列出拟隔离和恢复的文件。',
       syncModeMirrorHint: '云端文件不再属于所选相册时，将任务下载的副本移入隔离目录。',
       mirrorPathHint: '填写普通绝对目录。每个任务使用独立的 xas-mirror-任务编号 子目录。',
+      quarantineAutoClean: '自动清理过期隔离文件',
+      quarantineAutoCleanUnit: '天',
+      quarantineAutoCleanHint:
+        '开启后，移入 .quarantine 且超过指定天数的本地副本将被永久删除（默认 30 天）；关闭则永久保留。',
       syncModeFullHint: '每次同步枚举所选相册的全部资产。',
       syncModeTimelineHint: '通过对比上一次同步的相册时间线，将获取范围限定为存在变动的日期。',
       syncModeCursorHint:

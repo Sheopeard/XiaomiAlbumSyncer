@@ -274,6 +274,7 @@ class CrontabController(private val service: CrontabService) {
         val CRONTAB_HISTORY_DETAIL_FETCHER = newFetcher(CrontabHistoryDetail::class).by {
             allScalarFields()
             asset {
+                fileName()
                 album {
                     name()
                 }
@@ -306,7 +307,12 @@ data class CrontabHistoryGroup(
     val startTime: Instant,
     val endTime: Instant?,
     val runCount: Long,
-    val detailsCount: Long
+    val detailsCount: Long,
+    val downloadCount: Long = detailsCount,
+    val mirrorQuarantinedCount: Long = 0,
+    val mirrorPurgedCount: Long = 0,
+    val mirrorRestoredCount: Long = 0,
+    val mirrorPreviewCount: Long = 0,
 )
 
 data class CrontabCurrentStats(

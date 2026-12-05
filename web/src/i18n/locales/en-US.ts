@@ -166,6 +166,7 @@ const messages: typeof zh = {
       skipExisting: 'Skip existing',
       rewriteFsTime: 'Rewrite file time',
       sha1: 'SHA1 check',
+      quarantineClean: 'Auto-clean {n}d',
     },
     row: {
       toggleHintEnabled: 'Enabled, click to disable',
@@ -194,6 +195,10 @@ const messages: typeof zh = {
       noHistory: 'No history',
       checks: '1 check | {n} checks',
       assets: '1 asset | {n} assets',
+      quarantined: 'Quarantined {n}',
+      purged: 'Purged {n}',
+      restored: 'Restored {n}',
+      previewActions: 'Preview {n}',
       justNow: 'just now',
       minutesAgo: '1 minute ago | {n} minutes ago',
       hoursAgo: '1 hour ago | {n} hours ago',
@@ -257,6 +262,15 @@ const messages: typeof zh = {
       colExif: 'EXIF',
       colFsTime: 'File Time',
       colMessage: 'Message',
+      mirrorAction: {
+        quarantine: 'Quarantined',
+        purge: 'Purged',
+        restore: 'Restored',
+        previewQuarantine: 'Will quarantine',
+        previewPurge: 'Will purge',
+        previewRestore: 'Will restore',
+        conflict: 'Conflict',
+      },
     },
     toast: {
       updated: 'Updated',
@@ -421,6 +435,10 @@ const messages: typeof zh = {
         'Quarantine downloaded files when they leave all albums selected for the task.',
       mirrorPathHint:
         'Use an absolute directory. Each task gets a separate xas-mirror-task ID folder.',
+      quarantineAutoClean: 'Auto-clean expired quarantine',
+      quarantineAutoCleanUnit: 'days',
+      quarantineAutoCleanHint:
+        'Permanently deletes local copies that remain in .quarantine past the retention days (default 30); keep disabled to retain forever.',
       syncModeFullHint: 'Enumerates all assets of the selected albums on every sync.',
       syncModeTimelineHint:
         'Compares the album timeline from the previous sync and only fetches assets on dates that changed.',

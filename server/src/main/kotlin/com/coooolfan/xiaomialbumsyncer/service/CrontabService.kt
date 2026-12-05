@@ -396,14 +396,35 @@ class CrontabService(private val sql: KSqlClient) {
                 sum(table._4)
             )
         }.fetchPage(pageIndex, pageSize)
+        val singleHistoryIds = page.rows.filter { it._4 == 1L && (it._5 ?: 0L) > 0L }.mapNotNull { it._1 }
+        val detailMessages = if (singleHistoryIds.isEmpty()) emptyMap() else {
+            sql.createQuery(CrontabHistoryDetail::class) {
+                where(table.crontabHistoryId valueIn singleHistoryIds)
+                select(table.crontabHistoryId, table.message)
+            }.execute().groupBy({ it._1 }, { it._2 })
+        }
         return Page(
             page.rows.map {
+                val historyId = it._1 ?: 0L
+                val runCount = it._4
+                val detailsCount = it._5 ?: 0L
+                val messages = if (runCount == 1L && detailsCount > 0L) detailMessages[historyId].orEmpty() else emptyList()
+                val quarantinedCount = messages.count { msg -> msg?.startsWith("[MIRROR:QUARANTINE]") == true }.toLong()
+                val purgedCount = messages.count { msg -> msg?.startsWith("[MIRROR:PURGE]") == true }.toLong()
+                val restoredCount = messages.count { msg -> msg?.startsWith("[MIRROR:RESTORE]") == true }.toLong()
+                val previewCount = messages.count { msg -> msg?.startsWith("[MIRROR:PREVIEW_") == true }.toLong()
+                val mirrorTotal = messages.count { msg -> msg?.startsWith("[MIRROR:") == true }.toLong()
                 CrontabHistoryGroup(
-                    historyId = it._1 ?: 0,
+                    historyId = historyId,
                     startTime = it._2 ?: Instant.EPOCH,
                     endTime = it._3,
-                    runCount = it._4,
-                    detailsCount = it._5 ?: 0
+                    runCount = runCount,
+                    detailsCount = detailsCount,
+                    downloadCount = (detailsCount - mirrorTotal).coerceAtLeast(0L),
+                    mirrorQuarantinedCount = quarantinedCount,
+                    mirrorPurgedCount = purgedCount,
+                    mirrorRestoredCount = restoredCount,
+                    mirrorPreviewCount = previewCount,
                 )
             },
             page.totalRowCount,
@@ -421,6 +442,7 @@ class CrontabService(private val sql: KSqlClient) {
     private fun fetchAssetPathMapBy(crontabId: Long): Map<Asset, Path> {
         val crontabHistoryDetails = sql.createQuery(CrontabHistoryDetail::class) {
             where(table.crontabHistoryId eq crontabId)
+            where(table.downloadCompleted eq true)
             select(table.fetchBy {
                 asset { allTableFields() }
                 filePath()

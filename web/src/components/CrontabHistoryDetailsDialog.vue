@@ -101,6 +101,10 @@ function resolveAssetId(detail: CrontabHistoryDetail) {
   return detail.asset?.id ?? '-'
 }
 
+function resolveAssetFileName(detail: CrontabHistoryDetail) {
+  return detail.asset?.fileName?.trim() || ''
+}
+
 function resolveAlbumName(detail: CrontabHistoryDetail) {
   return detail.asset?.album?.name?.trim() || '-'
 }
@@ -109,8 +113,47 @@ function resolveAlbumId(detail: CrontabHistoryDetail) {
   return detail.asset?.album?.id ?? '-'
 }
 
+type MirrorBadge = {
+  kind: string
+  severity: 'warn' | 'danger' | 'info' | 'secondary'
+  label: string
+  text: string
+}
+
+const MIRROR_TAG_MAP: Record<
+  string,
+  { severity: 'warn' | 'danger' | 'info' | 'secondary'; key: string }
+> = {
+  QUARANTINE: { severity: 'warn', key: 'schedule.details.mirrorAction.quarantine' },
+  PURGE: { severity: 'danger', key: 'schedule.details.mirrorAction.purge' },
+  RESTORE: { severity: 'info', key: 'schedule.details.mirrorAction.restore' },
+  PREVIEW_QUARANTINE: {
+    severity: 'secondary',
+    key: 'schedule.details.mirrorAction.previewQuarantine',
+  },
+  PREVIEW_PURGE: { severity: 'secondary', key: 'schedule.details.mirrorAction.previewPurge' },
+  PREVIEW_RESTORE: { severity: 'secondary', key: 'schedule.details.mirrorAction.previewRestore' },
+  CONFLICT: { severity: 'danger', key: 'schedule.details.mirrorAction.conflict' },
+}
+
+function parseMirrorAction(detail: CrontabHistoryDetail): MirrorBadge | null {
+  const msg = detail.message?.trim()
+  if (!msg) return null
+  const match = /^\[MIRROR:([A-Z_]+)\]\s*(.*)$/.exec(msg)
+  if (!match) return null
+  const kind = match[1]!
+  const entry = MIRROR_TAG_MAP[kind]
+  if (!entry) return null
+  return {
+    kind,
+    severity: entry.severity,
+    label: t(entry.key),
+    text: match[2]?.trim() || t(entry.key),
+  }
+}
+
 function resolveMessage(detail: CrontabHistoryDetail) {
-  return detail.message?.trim() || '—'
+  return parseMirrorAction(detail)?.text || detail.message?.trim() || '—'
 }
 
 function resolveStepStatus(value?: boolean) {
@@ -204,9 +247,17 @@ const stepTagClass = '!whitespace-nowrap !text-[13px]'
 
           <Column :header="t('schedule.details.colAsset')" style="min-width: 12rem">
             <template #body="{ data }">
-              <span class="font-mono text-sm text-slate-700 dark:text-slate-200">
-                {{ resolveAssetId(data) }}
-              </span>
+              <div class="flex flex-col gap-0.5">
+                <span
+                  v-if="resolveAssetFileName(data)"
+                  class="text-sm text-slate-700 dark:text-slate-200 break-all"
+                >
+                  {{ resolveAssetFileName(data) }}
+                </span>
+                <span class="font-mono text-[13px] text-slate-500 dark:text-slate-400">
+                  {{ resolveAssetFileName(data) ? 'ID ' + resolveAssetId(data) : resolveAssetId(data) }}
+                </span>
+              </div>
             </template>
           </Column>
 
@@ -239,9 +290,16 @@ const stepTagClass = '!whitespace-nowrap !text-[13px]'
             </template>
           </Column>
 
-          <Column :header="t('schedule.details.colDownload')" style="width: 6rem">
+          <Column :header="t('schedule.details.colDownload')" style="width: 6.5rem">
             <template #body="{ data }">
               <Tag
+                v-if="parseMirrorAction(data)"
+                :class="stepTagClass"
+                :severity="parseMirrorAction(data)!.severity"
+                :value="parseMirrorAction(data)!.label"
+              />
+              <Tag
+                v-else
                 :class="stepTagClass"
                 :severity="resolveStepStatus(data.downloadCompleted).severity"
                 :value="resolveStepStatus(data.downloadCompleted).label"
@@ -251,7 +309,9 @@ const stepTagClass = '!whitespace-nowrap !text-[13px]'
 
           <Column header="SHA1" style="width: 6rem">
             <template #body="{ data }">
+              <span v-if="parseMirrorAction(data)" class="text-slate-400">—</span>
               <Tag
+                v-else
                 :class="stepTagClass"
                 :severity="resolveStepStatus(data.sha1Verified).severity"
                 :value="resolveStepStatus(data.sha1Verified).label"
@@ -261,7 +321,9 @@ const stepTagClass = '!whitespace-nowrap !text-[13px]'
 
           <Column header="EXIF" style="width: 6rem">
             <template #body="{ data }">
+              <span v-if="parseMirrorAction(data)" class="text-slate-400">—</span>
               <Tag
+                v-else
                 :class="stepTagClass"
                 :severity="resolveStepStatus(data.exifFilled).severity"
                 :value="resolveStepStatus(data.exifFilled).label"
@@ -271,7 +333,9 @@ const stepTagClass = '!whitespace-nowrap !text-[13px]'
 
           <Column :header="t('schedule.details.colFsTime')" style="width: 7rem">
             <template #body="{ data }">
+              <span v-if="parseMirrorAction(data)" class="text-slate-400">—</span>
               <Tag
+                v-else
                 :class="stepTagClass"
                 :severity="resolveStepStatus(data.fsTimeUpdated).severity"
                 :value="resolveStepStatus(data.fsTimeUpdated).label"

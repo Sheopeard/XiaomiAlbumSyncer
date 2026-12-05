@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
+import java.time.Instant
 import java.util.Comparator
 
 class ApiE2eSuite {
@@ -1217,14 +1218,22 @@ class ApiE2eSuite {
             ),
         )))
 
-        // 1. 预演：0 新下载，触发二次只读核对，准确列出 5 个隔离候选，本地 56 项文件全部保持原位
+        // 1. 预演：0 新下载，触发二次只读核对，准确列出 5 个隔离候选并写入执行明细，本地 56 项文件全部保持原位
         val galleriesBeforePreview = mock.routeCount("/gallery/user/galleries")
         val previewHistory = execute(baselineHistory)
-        assertEquals(
-            0,
-            api.json(api.get("/api/crontab/history/$previewHistory/details?pageIndex=0&pageSize=10").expect(200))
-                .path("totalRowCount").asInt(),
+        val previewDetails = api.json(
+            api.get("/api/crontab/history/$previewHistory/details?pageIndex=0&pageSize=10").expect(200)
         )
+        assertEquals(5, previewDetails.path("totalRowCount").asInt())
+        previewDetails.path("rows").forEach { row ->
+            assertFalse(row.path("downloadCompleted").asBoolean())
+            assertTrue(row.path("message").asText().startsWith("[MIRROR:PREVIEW_QUARANTINE]"), row.toString())
+            assertTrue(row.path("asset").path("fileName").asText().startsWith("shot_505"), row.toString())
+        }
+        val previewGroup = api.json(api.get("/api/crontab/$taskId/histories?pageIndex=0&pageSize=10").expect(200))
+            .path("rows").first { it.path("historyId").asLong() == previewHistory }
+        assertEquals(0L, previewGroup.path("downloadCount").asLong())
+        assertEquals(5L, previewGroup.path("mirrorPreviewCount").asLong())
         assertTrue(mock.routeCount("/gallery/user/galleries") >= galleriesBeforePreview + 2, "计数冲突时应执行二次只读枚举")
         val statusText = Files.readString(root.resolve("mirror-status.txt"))
         assertTrue(statusText.contains("mode=preview"), statusText)
@@ -1239,14 +1248,21 @@ class ApiE2eSuite {
         liveFiles.values.forEach { assertTrue(Files.isRegularFile(it)) }
         quarantinedFiles.values.forEach { assertFalse(Files.exists(it)) }
 
-        // 2. 正式镜像：0 新下载，恰好移动 5 个已删除副本到 .quarantine，其余 51 项与本地未托管文件不动
+        // 2. 正式镜像：0 新下载，恰好移动 5 个已删除副本到 .quarantine 并写入隔离明细，其余 51 项与本地未托管文件不动
         api.put("/api/crontab/$taskId", mapOf("syncMode" to "MIRROR")).expect(200)
         val mirrorHistory = execute(previewHistory)
-        assertEquals(
-            0,
-            api.json(api.get("/api/crontab/history/$mirrorHistory/details?pageIndex=0&pageSize=10").expect(200))
-                .path("totalRowCount").asInt(),
+        val mirrorDetails = api.json(
+            api.get("/api/crontab/history/$mirrorHistory/details?pageIndex=0&pageSize=10").expect(200)
         )
+        assertEquals(5, mirrorDetails.path("totalRowCount").asInt())
+        mirrorDetails.path("rows").forEach { row ->
+            assertFalse(row.path("downloadCompleted").asBoolean())
+            assertTrue(row.path("message").asText().startsWith("[MIRROR:QUARANTINE]"), row.toString())
+        }
+        val mirrorGroup = api.json(api.get("/api/crontab/$taskId/histories?pageIndex=0&pageSize=10").expect(200))
+            .path("rows").first { it.path("historyId").asLong() == mirrorHistory }
+        assertEquals(0L, mirrorGroup.path("downloadCount").asLong())
+        assertEquals(5L, mirrorGroup.path("mirrorQuarantinedCount").asLong())
         deletedIds.forEach { id ->
             assertFalse(Files.exists(liveFiles.getValue(id)), "已删文件应移出 photos: $id")
             assertArrayEquals(mock.mediaBytes, Files.readAllBytes(quarantinedFiles.getValue(id)))
@@ -1254,10 +1270,22 @@ class ApiE2eSuite {
         keptIds.forEach { id -> assertTrue(Files.isRegularFile(liveFiles.getValue(id))) }
         assertEquals("local", Files.readString(unmanaged))
 
-        // 3. 云端恢复后（即使快照计数仍停留在 55），从 .quarantine 本地恢复且不重复下载
+        // 3. 云端恢复后（即使快照计数仍停留在 55），从 .quarantine 本地恢复且不重复下载，并记录恢复明细
         val ossBeforeRestore = mock.routePrefixCount("/mock/oss/5052")
         mutate("restoreAssets", mapOf("assets" to deletedSpecs))
         val restoreHistory = execute(mirrorHistory)
+        val restoreDetails = api.json(
+            api.get("/api/crontab/history/$restoreHistory/details?pageIndex=0&pageSize=10").expect(200)
+        )
+        assertEquals(5, restoreDetails.path("totalRowCount").asInt())
+        restoreDetails.path("rows").forEach { row ->
+            assertFalse(row.path("downloadCompleted").asBoolean())
+            assertTrue(row.path("message").asText().startsWith("[MIRROR:RESTORE]"), row.toString())
+        }
+        val restoreGroup = api.json(api.get("/api/crontab/$taskId/histories?pageIndex=0&pageSize=10").expect(200))
+            .path("rows").first { it.path("historyId").asLong() == restoreHistory }
+        assertEquals(0L, restoreGroup.path("downloadCount").asLong())
+        assertEquals(5L, restoreGroup.path("mirrorRestoredCount").asLong())
         liveFiles.values.forEach { assertArrayEquals(mock.mediaBytes, Files.readAllBytes(it)) }
         quarantinedFiles.values.forEach { assertFalse(Files.exists(it)) }
         assertEquals(ossBeforeRestore, mock.routePrefixCount("/mock/oss/5052"))
@@ -1294,10 +1322,68 @@ class ApiE2eSuite {
         // 5. 清单不完整（mediaCount=51 但只返回 50 项）：任务中止，已有文件保持原位
         mutate("setGalleryScans", mapOf("scans" to listOf(mapOf("omitIds" to listOf(5050L, 5051L)))))
         api.post("/api/crontab/$taskId/executions").expect(200)
-        awaitAbortedHistory(api, taskId, inconsistentHistory)
+        val incompleteHistory = awaitAbortedHistory(api, taskId, inconsistentHistory)
         liveFiles.values.forEach { assertTrue(Files.isRegularFile(it)) }
         quarantinedFiles.values.forEach { assertFalse(Files.exists(it)) }
         assertEquals("local", Files.readString(unmanaged))
+
+        // 6. 隔离满 30 天自动清理策略：开启 30 天清理，回拨 5056 隔离时间至 31 天前，验证预览仅预告、正式模式清理
+        mock.mutate(mapOf("operations" to listOf(
+            mapOf("op" to "setGalleryScans", "userId" to "mock-user", "albumId" to remoteAlbumId, "scans" to emptyList<Any>()),
+            mapOf(
+                "op" to "updateAlbum",
+                "userId" to "mock-user",
+                "albumId" to remoteAlbumId,
+                "album" to mapOf(
+                    "albumId" to remoteAlbumId,
+                    "name" to "Screenshots Mirror E2E",
+                    "mediaCount" to 52,
+                    "albumFullCount" to 52,
+                ),
+            ),
+        )))
+        api.put(
+            "/api/crontab/$taskId",
+            mapOf("syncMode" to "MIRROR", "config" to (config + mapOf("quarantineAutoCleanDays" to 30))),
+        ).expect(200)
+        val quarantinedAgainHistory = execute(incompleteHistory)
+        val indexFile = root.resolve(".quarantine-index.txt")
+        assertTrue(Files.isRegularFile(indexFile))
+        val file5056Name = liveFiles.getValue(5056L).fileName.toString()
+        val agedTimestamp = Instant.now().minus(Duration.ofDays(31)).toString()
+        val updatedIndex = Files.readAllLines(indexFile).joinToString(System.lineSeparator()) { line ->
+            if (line.endsWith("/$file5056Name")) {
+                "$agedTimestamp\t${line.substringAfter('\t')}"
+            } else {
+                line
+            }
+        } + System.lineSeparator()
+        Files.writeString(indexFile, updatedIndex)
+
+        api.put("/api/crontab/$taskId", mapOf("syncMode" to "MIRROR_PREVIEW")).expect(200)
+        val purgePreviewHistory = execute(quarantinedAgainHistory)
+        val purgePreviewDetails = api.json(
+            api.get("/api/crontab/history/$purgePreviewHistory/details?pageIndex=0&pageSize=10").expect(200)
+        )
+        assertEquals(1, purgePreviewDetails.path("totalRowCount").asInt())
+        assertTrue(
+            purgePreviewDetails.path("rows").first().path("message").asText().startsWith("[MIRROR:PREVIEW_PURGE]"),
+        )
+        assertTrue(Files.isRegularFile(quarantinedFiles.getValue(5056L)))
+
+        api.put("/api/crontab/$taskId", mapOf("syncMode" to "MIRROR")).expect(200)
+        val purgeHistory = execute(purgePreviewHistory)
+        val purgeDetails = api.json(
+            api.get("/api/crontab/history/$purgeHistory/details?pageIndex=0&pageSize=10").expect(200)
+        )
+        assertEquals(1, purgeDetails.path("totalRowCount").asInt())
+        assertTrue(purgeDetails.path("rows").first().path("message").asText().startsWith("[MIRROR:PURGE]"))
+        val purgeGroup = api.json(api.get("/api/crontab/$taskId/histories?pageIndex=0&pageSize=10").expect(200))
+            .path("rows").first { it.path("historyId").asLong() == purgeHistory }
+        assertEquals(0L, purgeGroup.path("downloadCount").asLong())
+        assertEquals(1L, purgeGroup.path("mirrorPurgedCount").asLong())
+        assertFalse(Files.exists(quarantinedFiles.getValue(5056L)))
+        assertTrue(Files.isRegularFile(quarantinedFiles.getValue(5053L)))
 
         api.delete("/api/crontab/$taskId").expect(200)
         mutate("deleteAlbum", emptyMap())

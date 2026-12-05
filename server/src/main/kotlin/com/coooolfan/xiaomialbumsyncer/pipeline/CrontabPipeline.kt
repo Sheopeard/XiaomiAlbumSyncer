@@ -17,6 +17,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import org.noear.solon.annotation.Managed
 import org.slf4j.LoggerFactory
+import java.time.Instant
 
 /**
  * 计划任务流水线管理器
@@ -159,8 +160,25 @@ class CrontabPipeline(
                 crontab.config,
                 preview
             )
-            log.info("镜像任务 {} preview={} 隔离 {} 恢复 {} 冲突 {}", crontab.id, preview,
-                report.quarantine.size, report.restore.size, report.conflicts.size)
+            if (report.actions.isNotEmpty()) {
+                val actionTime = Instant.now()
+                val mirrorDetails = report.actions.map { action ->
+                    CrontabHistoryDetail {
+                        this.crontabHistory = crontabHistory
+                        this.downloadTime = actionTime
+                        this.asset = action.asset
+                        this.filePath = action.filePath.toString()
+                        this.downloadCompleted = false
+                        this.sha1Verified = false
+                        this.exifFilled = false
+                        this.fsTimeUpdated = false
+                        this.message = action.message
+                    }
+                }
+                crontabService.insertCrontabHistoryDetails(mirrorDetails)
+            }
+            log.info("镜像任务 {} preview={} 隔离 {} 恢复 {} 清理 {} 冲突 {}", crontab.id, preview,
+                report.quarantine.size, report.restore.size, report.purge.size, report.conflicts.size)
         }
 
         crontabService.finishCrontabHistory(crontabHistory)

@@ -250,11 +250,37 @@ const enabledOptionTags = computed(() => {
   else if (props.crontab.syncMode === 'MIRROR_PREVIEW')
     tags.push(t('cronform.advanced.syncModeMirrorPreview'))
   else if (props.crontab.syncMode === 'MIRROR') tags.push(t('cronform.advanced.syncModeMirror'))
+  if (
+    (props.crontab.syncMode === 'MIRROR' || props.crontab.syncMode === 'MIRROR_PREVIEW') &&
+    c.quarantineAutoCleanDays &&
+    c.quarantineAutoCleanDays > 0
+  ) {
+    tags.push(t('schedule.options.quarantineClean', { n: c.quarantineAutoCleanDays }))
+  }
   if (c.skipExistingFile) tags.push(t('schedule.options.skipExisting'))
   if (c.rewriteFileSystemTime) tags.push(t('schedule.options.rewriteFsTime'))
   if (c.checkSha1) tags.push(t('schedule.options.sha1'))
   return tags
 })
+
+function formatHistorySummary(g: CrontabHistoryGroup) {
+  if (g.runCount > 1) {
+    return t('schedule.row.checks', { n: g.runCount }, g.runCount)
+  }
+  const downloads = g.downloadCount ?? g.detailsCount
+  const quarantined = g.mirrorQuarantinedCount ?? 0
+  const purged = g.mirrorPurgedCount ?? 0
+  const restored = g.mirrorRestoredCount ?? 0
+  const preview = g.mirrorPreviewCount ?? 0
+  const parts: string[] = []
+  if (downloads > 0) parts.push(t('schedule.row.assets', { n: downloads }, downloads))
+  if (quarantined > 0) parts.push(t('schedule.row.quarantined', { n: quarantined }))
+  if (purged > 0) parts.push(t('schedule.row.purged', { n: purged }))
+  if (restored > 0) parts.push(t('schedule.row.restored', { n: restored }))
+  if (preview > 0) parts.push(t('schedule.row.previewActions', { n: preview }))
+  if (parts.length > 0) return parts.join(' · ')
+  return t('schedule.row.assets', { n: g.detailsCount }, g.detailsCount)
+}
 
 const moreMenu = ref<InstanceType<typeof Menu> | null>(null)
 const moreMenuOpen = ref(false)
@@ -799,11 +825,7 @@ onUnmounted(() => {
                 </div>
                 <div class="flex shrink-0 items-center gap-2">
                   <span class="text-[13px] text-slate-500 dark:text-slate-400">
-                    {{
-                      g.runCount > 1
-                        ? t('schedule.row.checks', { n: g.runCount }, g.runCount)
-                        : t('schedule.row.assets', { n: g.detailsCount }, g.detailsCount)
-                    }}
+                    {{ formatHistorySummary(g) }}
                   </span>
                   <Tag
                     :severity="

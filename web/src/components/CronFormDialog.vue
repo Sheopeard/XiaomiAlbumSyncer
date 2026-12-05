@@ -161,6 +161,28 @@ const useExpressionPath = ref(false)
 const showExpressionHelp = ref(false)
 const showCronHelp = ref(false)
 
+const quarantineAutoCleanEnabled = computed(
+  () =>
+    typeof form.value.config.quarantineAutoCleanDays === 'number' &&
+    form.value.config.quarantineAutoCleanDays > 0,
+)
+
+function toggleQuarantineAutoClean(enabled: boolean) {
+  form.value.config = {
+    ...form.value.config,
+    quarantineAutoCleanDays: enabled
+      ? form.value.config.quarantineAutoCleanDays || 30
+      : undefined,
+  }
+}
+
+function updateQuarantineAutoCleanDays(days: number | null) {
+  form.value.config = {
+    ...form.value.config,
+    quarantineAutoCleanDays: days && days > 0 ? Math.trunc(days) : 30,
+  }
+}
+
 const cronInputMode = ref<'visual' | 'raw'>('visual')
 const cronInputModeOptions = computed(() => [
   { label: t('cronform.builder.modeVisual'), value: 'visual' },
@@ -522,6 +544,39 @@ watch(
                   {{ t('cronform.field.targetPathMountWarning') }}
                 </div>
               </Message>
+            </div>
+
+            <div
+              v-if="mirrorMode"
+              class="space-y-2 rounded-md border border-slate-200/70 bg-slate-50/70 p-3 dark:border-slate-700/70 dark:bg-slate-800/40"
+            >
+              <div class="flex items-center justify-between gap-3">
+                <div
+                  class="flex items-center gap-2 text-[13px] font-medium text-slate-700 dark:text-slate-200"
+                >
+                  <ToggleSwitch
+                    :modelValue="quarantineAutoCleanEnabled"
+                    @update:modelValue="toggleQuarantineAutoClean"
+                  />
+                  <span>{{ t('cronform.advanced.quarantineAutoClean') }}</span>
+                </div>
+                <div v-if="quarantineAutoCleanEnabled" class="flex items-center gap-1.5">
+                  <InputNumber
+                    :modelValue="form.config.quarantineAutoCleanDays ?? 30"
+                    :min="1"
+                    :max="3650"
+                    inputClass="w-16 text-center"
+                    size="small"
+                    @update:modelValue="updateQuarantineAutoCleanDays"
+                  />
+                  <span class="text-[13px] text-slate-500 dark:text-slate-400">
+                    {{ t('cronform.advanced.quarantineAutoCleanUnit') }}
+                  </span>
+                </div>
+              </div>
+              <div class="text-[13px] text-slate-500 dark:text-slate-400">
+                {{ t('cronform.advanced.quarantineAutoCleanHint') }}
+              </div>
             </div>
 
             <div

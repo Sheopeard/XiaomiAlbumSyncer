@@ -37,6 +37,7 @@ class CrontabConfigTest {
         assertEquals(2, config.fileTimeWorkers)
         assertTrue(config.downloadAudios)
         assertTrue(config.notify)
+        assertNull(config.quarantineAutoCleanDays)
     }
 
     @Test
@@ -49,6 +50,7 @@ class CrontabConfigTest {
         assertEquals("UTC", config.rewriteExifTimeZone)
         assertTrue(config.downloadAudios)
         assertTrue(config.notify)
+        assertNull(config.quarantineAutoCleanDays)
     }
 
     @Test
@@ -71,6 +73,7 @@ class CrontabConfigTest {
             fileTimeWorkers = 6,
             downloadAudios = false,
             notify = false,
+            quarantineAutoCleanDays = 30,
         )
 
         val restored = mapper.readValue<CrontabConfig>(mapper.writeValueAsString(config))
@@ -78,6 +81,25 @@ class CrontabConfigTest {
         assertEquals(config, restored)
         assertFalse(restored.downloadAudios)
         assertFalse(restored.notify)
+        assertEquals(30, restored.quarantineAutoCleanDays)
+    }
+
+    @Test
+    fun rejectsNonPositiveQuarantineAutoCleanDays() {
+        for (invalid in listOf(0, -1)) {
+            org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException::class.java) {
+                CrontabConfig(
+                    expression = "0 0 3 * * ?",
+                    timeZone = "UTC",
+                    targetPath = "/mnt/photos",
+                    downloadImages = true,
+                    downloadVideos = false,
+                    rewriteExifTime = false,
+                    rewriteExifTimeZone = null,
+                    quarantineAutoCleanDays = invalid,
+                )
+            }
+        }
     }
 
     @Test

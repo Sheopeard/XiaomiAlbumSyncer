@@ -25,6 +25,7 @@ object CrontabConfigCases {
         "downloadAudios" to true,
         "notify" to true,
         "rewriteExifTimeZone" to null,
+        "quarantineAutoCleanDays" to null,
     )
 
     private val dimensions: List<Dimension> = listOf(
@@ -42,6 +43,7 @@ object CrontabConfigCases {
         Dimension("downloadVideos", listOf(false, true)),
         Dimension("rewriteExifTime", listOf(false, true)),
         Dimension("rewriteExifTimeZone", listOf(Omit, ExplicitNull, "UTC")),
+        Dimension("quarantineAutoCleanDays", listOf(Omit)),
     )
 
     val total: Int = dimensions.fold(1) { acc, dimension -> acc * dimension.states.size }
@@ -50,8 +52,9 @@ object CrontabConfigCases {
     val optionalFieldNames: Set<String> = setOf(
         "skipExistingFile", "rewriteFileSystemTime", "checkSha1", "downloadAudios", "notify",
         "fetchFromDbSize", "downloaders", "verifiers", "exifProcessors", "fileTimeWorkers",
+        "quarantineAutoCleanDays",
     )
-    val nullableFieldNames: Set<String> = setOf("rewriteExifTimeZone")
+    val nullableFieldNames: Set<String> = setOf("rewriteExifTimeZone", "quarantineAutoCleanDays")
     val stringFields: Set<String> = setOf("expression", "timeZone", "targetPath", "rewriteExifTimeZone")
     val booleanFields: Set<String> = setOf(
         "downloadImages", "downloadVideos", "rewriteExifTime",
@@ -59,6 +62,7 @@ object CrontabConfigCases {
     )
     val intFields: Set<String> = setOf(
         "fetchFromDbSize", "downloaders", "verifiers", "exifProcessors", "fileTimeWorkers",
+        "quarantineAutoCleanDays",
     )
 
     data class Case(

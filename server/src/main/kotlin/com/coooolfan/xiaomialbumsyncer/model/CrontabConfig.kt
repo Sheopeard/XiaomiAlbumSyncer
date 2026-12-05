@@ -42,4 +42,12 @@ data class CrontabConfig(
     val downloadAudios: Boolean = true,
 
     val notify: Boolean = true,
-)
+
+    val quarantineAutoCleanDays: Int? = null,
+) {
+    init {
+        require(quarantineAutoCleanDays == null || quarantineAutoCleanDays > 0) {
+            "隔离自动清理天数必须大于 0"
+        }
+    }
+}

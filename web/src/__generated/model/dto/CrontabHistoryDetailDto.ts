@@ -10,6 +10,7 @@ export type CrontabHistoryDetailDto = {
         readonly message?: string | undefined;
         readonly asset: {
             readonly id: string;
+            readonly fileName?: string;
             readonly album: {
                 readonly id: number;
                 readonly name: string;

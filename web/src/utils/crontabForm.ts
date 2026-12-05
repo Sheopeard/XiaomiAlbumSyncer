@@ -37,13 +37,20 @@ export function displayTargetPath(path: string): string {
 }
 
 export function buildSubmitConfig(form: LocalCronForm): CrontabConfig {
+  const mirror = isMirrorMode(form.syncMode)
+  const rawCleanDays = form.config.quarantineAutoCleanDays
+  const quarantineAutoCleanDays =
+    mirror && typeof rawCleanDays === 'number' && rawCleanDays > 0
+      ? Math.trunc(rawCleanDays)
+      : undefined
   return {
     ...form.config,
     // 禁用任务不校验表达式，提交时兜底默认值避免空串
     expression: form.config.expression.trim() || '0 0 23 * * ?',
-    targetPath: isMirrorMode(form.syncMode)
+    targetPath: mirror
       ? form.config.targetPath.trim()
       : normalizeTargetPath(form.config.targetPath),
+    quarantineAutoCleanDays,
   }
 }
 
@@ -70,6 +77,7 @@ export function createDefaultCronConfig(defaultTz: string): CrontabConfig {
     exifProcessors: 2,
     fileTimeWorkers: 2,
     notify: true,
+    quarantineAutoCleanDays: undefined,
   }
 }
 
@@ -110,6 +118,7 @@ export function mapCrontabToForm(item: Crontab, fallbackTz: string): LocalCronFo
       exifProcessors: item.config.exifProcessors ?? 2,
       fileTimeWorkers: item.config.fileTimeWorkers ?? 2,
       notify: item.config.notify ?? true,
+      quarantineAutoCleanDays: item.config.quarantineAutoCleanDays,
     },
     albumIds: [...item.albumIds],
   }
