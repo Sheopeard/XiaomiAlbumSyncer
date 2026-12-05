@@ -21,7 +21,7 @@ onMounted(async () => {
 const docsTag = computed(() => {
   const version = systemInfo.value?.appVersion?.trim()
   if (!version || version === 'dev') return 'main'
-  return version
+  return version.replace(/^(\d+\.\d+\.\d+)-(?:m\d+|mirror\.[0-9a-f]+)$/, '$1')
 })
 
 const docsBaseUrl = computed(() => `${repoUrl}/blob/${docsTag.value}`)

@@ -56,7 +56,7 @@ jobs:
           {
             echo "original=$original"
             echo "commit=$commit"
-            echo "version=$version-mirror.${commit:0:10}"
+            echo "version=$version-m${GITHUB_RUN_NUMBER}"
             echo 'build=true'
           } >> "$GITHUB_OUTPUT"
 
