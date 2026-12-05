@@ -194,7 +194,7 @@ class ApiE2eSuite {
 
         api.delete("/api/crontab/$crontabId").expect(200)
 
-        executeMirrorWorkflow(api, mock, workDir, accountId, cameraAlbumId, config)
+        executeMirrorWorkflow(api, mock, workDir, accountId, config)
 
         executeCursorSyncWorkflow(
             api = api,
@@ -1045,10 +1045,10 @@ class ApiE2eSuite {
         mock: MockXiaomiApiServer,
         workDir: Path,
         accountId: Long,
-        albumId: Long,
         baseConfig: Map<String, Any?>,
     ) {
         val target = workDir.resolve("mirror-downloads")
+        val remoteAlbumId = 29
         val photo = mapOf(
             "id" to 179,
             "type" to "image",
@@ -1059,9 +1059,12 @@ class ApiE2eSuite {
             "contentPattern" to "xiaomi-album-syncer-api-e2e\n",
         )
         fun mutate(op: String, fields: Map<String, Any>) = mock.mutate(
-            mapOf("operations" to listOf(mapOf("op" to op, "userId" to "mock-user", "albumId" to 1) + fields))
+            mapOf("operations" to listOf(mapOf("op" to op, "userId" to "mock-user", "albumId" to remoteAlbumId) + fields))
         )
+        mutate("createAlbum", mapOf("album" to mapOf("albumId" to remoteAlbumId, "name" to "Mirror E2E")))
         mutate("addAssets", mapOf("assets" to listOf(photo)))
+        val albums = api.json(api.get("/api/album/latest/$accountId").expect(200))
+        val albumId = findAlbumId(albums, remoteAlbumId.toString())
 
         val config = baseConfig + mapOf("targetPath" to target.toString(), "notify" to false)
         val task = api.json(api.post("/api/crontab", mapOf(
@@ -1108,6 +1111,7 @@ class ApiE2eSuite {
         assertFalse(Files.exists(quarantined))
         assertEquals(downloads, mock.routeCount("/mock/download/179"))
         api.delete("/api/crontab/$taskId").expect(200)
+        mutate("deleteAlbum", emptyMap())
     }
 
     private fun awaitCompletedHistory(api: ApiClient, crontabId: Long, afterHistoryId: Long? = null): Long {
