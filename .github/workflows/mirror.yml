@@ -43,15 +43,31 @@ jobs:
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           git fetch --no-tags https://github.com/Coooolfan/XiaomiAlbumSyncer.git "refs/tags/$version"
           upstream="$(git rev-parse 'FETCH_HEAD^{commit}')"
-          if git merge-base --is-ancestor "$upstream" HEAD && [[ "$EVENT_NAME" == schedule ]] &&
-             git ls-remote --exit-code origin refs/heads/arcane-mirror >/dev/null; then
-            git fetch --no-tags origin refs/heads/arcane-mirror
-            if git show FETCH_HEAD:deploy/compose.yaml | grep -Fx "# Source revision: $original" >/dev/null; then
-              echo 'build=false' >> "$GITHUB_OUTPUT"
-              exit 0
+          if git merge-base --is-ancestor "$upstream" HEAD; then
+            if [[ "$EVENT_NAME" == schedule ]] &&
+               git ls-remote --exit-code origin refs/heads/arcane-mirror >/dev/null; then
+              git fetch --no-tags origin refs/heads/arcane-mirror
+              if git show FETCH_HEAD:deploy/compose.yaml | grep -Fx "# Source revision: $original" >/dev/null; then
+                echo 'build=false' >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
             fi
+          else
+            if ! git merge --no-commit --no-ff "$upstream"; then
+              git rev-parse --verify --quiet MERGE_HEAD >/dev/null || exit 1
+            fi
+
+            # Keep the fork's workflows so the merge can be pushed with GITHUB_TOKEN.
+            git restore --source="$original" --staged --worktree -- .github/workflows
+            conflicts="$(git diff --name-only --diff-filter=U)"
+            if [[ -n "$conflicts" ]]; then
+              echo '::error::Resolve upstream merge conflicts before deploying.'
+              printf '%s\n' "$conflicts"
+              exit 1
+            fi
+            git diff --cached --exit-code "$original" -- .github/workflows
+            git commit --no-edit
           fi
-          git merge --no-edit "$upstream"
           commit="$(git rev-parse HEAD)"
           {
             echo "original=$original"
