@@ -49,6 +49,7 @@ const navItems = computed(() => [
 ])
 
 const isSettingsRoute = computed(() => isActive('/dashboard/setting'))
+const isLogsRoute = computed(() => route.name === 'dashboard-logs')
 
 const activeSettingSection = computed(() => {
   const key = String(route.query.section ?? '')
@@ -113,7 +114,7 @@ const runtimeLabel = computed(() => {
 </script>
 
 <template>
-  <div class="min-h-screen md:flex">
+  <div class="md:flex" :class="isLogsRoute ? 'min-h-dvh' : 'min-h-screen'">
     <!-- Sidebar (desktop) -->
     <aside
       class="hidden md:flex md:w-60 md:shrink-0 md:flex-col md:sticky md:top-0 md:h-screen border-r border-slate-200/80 dark:border-slate-800/80 bg-white/60 dark:bg-slate-900/50 backdrop-blur-xl"
@@ -224,9 +225,9 @@ const runtimeLabel = computed(() => {
     </aside>
 
     <!-- Mobile top bar -->
-    <div class="flex min-h-screen flex-1 flex-col">
+    <div class="flex min-w-0 flex-1 flex-col" :class="isLogsRoute ? 'h-dvh' : 'min-h-screen'">
       <header
-        class="md:hidden sticky top-0 z-10 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl"
+        class="md:hidden sticky top-0 z-10 shrink-0 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl"
       >
         <div class="flex items-center justify-between px-4 py-2.5">
           <div class="flex items-center gap-2">
@@ -263,7 +264,7 @@ const runtimeLabel = computed(() => {
         </div>
       </header>
 
-      <main class="flex-1 min-w-0">
+      <main class="min-w-0 flex-1" :class="{ 'flex min-h-0 flex-col overflow-auto': isLogsRoute }">
         <router-view />
       </main>
     </div>
