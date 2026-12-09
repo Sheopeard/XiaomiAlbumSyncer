@@ -45,9 +45,17 @@ class ApiE2eSuite {
 
     private fun executeWorkflow(api: ApiClient, mock: MockXiaomiApiServer, workDir: Path): Long {
         assertFalse(api.json(api.get("/api/system-config").expect(200)).path("init").asBoolean())
+        api.get("/api/logs").expect(401)
         api.post("/api/system-config", mapOf("password" to "e2e-password")).expect(200)
         api.get("/api/token?password=${api.encode("wrong-password")}").expect(401)
         api.get("/api/token?password=${api.encode("e2e-password")}").expect(200)
+
+        val logs = api.json(api.get("/api/logs?level=INFO&source=TaskScheduler&q=${api.encode("载入定时任务")}&limit=1").expect(200))
+        assertEquals(1, logs.path("entries").size())
+        assertEquals("TaskScheduler", logs.path("entries").first().path("source").asText())
+        assertTrue(logs.path("sources").any { it.asText() == "TaskScheduler" })
+        val emptyLogs = api.json(api.get("/api/logs?q=missing-log-e2e").expect(200))
+        assertTrue(emptyLogs.path("entries").isEmpty)
 
         assertTrue(api.json(api.get("/api/system-config").expect(200)).path("init").asBoolean())
         api.get("/api/system-config/normal").expect(200)
@@ -1345,6 +1353,17 @@ class ApiE2eSuite {
         val emptyDataAbortHistory = awaitAbortedHistory(api, taskId, incompleteHistory)
         liveFiles.values.forEach { assertTrue(Files.isRegularFile(it)) }
         quarantinedFiles.values.forEach { assertFalse(Files.exists(it)) }
+
+        val logDeadline = System.nanoTime() + Duration.ofSeconds(5).toNanos()
+        var failureLog: JsonNode? = null
+        while (failureLog == null && System.nanoTime() < logDeadline) {
+            val logs = api.json(api.get("/api/logs?level=ERROR&source=TaskScheduler&q=${api.encode("分页")}").expect(200))
+            failureLog = logs.path("entries").firstOrNull {
+                it.path("message").asText().contains("Screenshots Mirror E2E")
+            }
+            if (failureLog == null) Thread.sleep(100)
+        }
+        assertTrue(failureLog?.path("stackTrace")?.asText()?.contains("scanMirrorAlbum") == true)
         assertEquals("local", Files.readString(unmanaged))
 
         // 6. 隔离满 30 天自动清理策略：开启 30 天清理，回拨 5056 隔离时间至 31 天前，验证预览仅预告、正式模式清理

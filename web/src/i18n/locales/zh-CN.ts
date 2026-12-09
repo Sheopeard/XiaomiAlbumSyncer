@@ -48,6 +48,7 @@ export default {
       auth: '登录 / 注册',
       settings: '设置',
       schedule: '计划',
+      logs: '日志',
     },
   },
   appearance: {
@@ -98,6 +99,7 @@ export default {
   nav: {
     console: '控制台',
     schedule: '计划任务',
+    logs: '日志',
     settings: '设置',
     logout: '退出登录',
     groups: {
@@ -131,6 +133,29 @@ export default {
     heatmap: {
       yearActivity: '一年活跃度',
     },
+  },
+  logs: {
+    title: '日志',
+    search: '搜索日志',
+    level: '级别',
+    source: '来源',
+    allLevels: '全部级别',
+    allSources: '全部来源',
+    pause: '暂停自动刷新',
+    resume: '开启自动刷新',
+    refresh: '刷新日志',
+    copy: '复制筛选结果',
+    copied: '已复制筛选结果',
+    copyFailed: '无法访问剪贴板',
+    live: '自动刷新',
+    paused: '已暂停刷新',
+    resultCount: '显示 {count} 条',
+    moreResults: '显示最近 {count} 条匹配结果',
+    retention: '保留本次运行最近 {count} 条日志',
+    empty: '暂无日志',
+    noMatches: '没有匹配的日志',
+    loadFailed: '无法加载日志',
+    stackTrace: '异常堆栈',
   },
   schedule: {
     title: '计划任务',

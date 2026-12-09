@@ -99,18 +99,10 @@ class TokenManager(private val sql: KSqlClient, private val notifyService: Notif
         val loginReq = Request.Builder().url(loginUrl).ua()
             .header("Cookie", withCookie("userId" to userId, "deviceId" to deviceId, "passToken" to passToken)).get()
             .build()
-        val (location, loginResMeta) = client().newCall(loginReq).execute().use { res ->
+        val location = client().newCall(loginReq).execute().use { res ->
             val code = res.code
-            val headers = res.headers.toString()
-            val body = res.body.string()
             throwIfNotSuccess(code)
-            res.header("Location") to Triple(code, headers, body)
-        }
-        val (loginResCode, loginResHeaders, loginResDebugBody) = loginResMeta
-
-        if (location == null) {
-            log.error("loginResStatusCode: $loginResCode body: $loginResDebugBody headers: $loginResHeaders")
-            error("no Location header")
+            res.header("Location") ?: error("小米登录响应缺少 Location 头（HTTP $code）")
         }
 
         // 步骤三：获取 serviceToken

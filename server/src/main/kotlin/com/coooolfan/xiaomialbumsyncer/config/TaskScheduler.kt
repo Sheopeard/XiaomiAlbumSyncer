@@ -9,6 +9,7 @@ import com.coooolfan.xiaomialbumsyncer.pipeline.CrontabPipeline
 import com.coooolfan.xiaomialbumsyncer.service.NotifyService
 import com.coooolfan.xiaomialbumsyncer.service.SystemConfigService.Companion.CONFIG_ID
 import com.coooolfan.xiaomialbumsyncer.utils.SingleStagePatch
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.babyfish.jimmer.sql.kt.KSqlClient
@@ -110,7 +111,15 @@ class TaskScheduler(
      */
     fun executeCrontab(crontab: Crontab, async: Boolean = true) {
         if (async) {
-            thread.execute { executeWithGuard(crontab) }
+            thread.execute {
+                try {
+                    executeWithGuard(crontab)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    log.error("计划任务[{}:{}]执行失败：{}", crontab.id, crontab.name, e.message, e)
+                }
+            }
         } else {
             executeWithGuard(crontab)
         }

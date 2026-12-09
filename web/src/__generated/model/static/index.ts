@@ -1,3 +1,5 @@
+export type {ApplicationLogEntry} from './ApplicationLogEntry';
+export type {ApplicationLogPage} from './ApplicationLogPage';
 export type {AuthenticatorAssertionResponse} from './AuthenticatorAssertionResponse';
 export type {AuthenticatorAttestationResponse} from './AuthenticatorAttestationResponse';
 export type {AuthenticatorSelection} from './AuthenticatorSelection';

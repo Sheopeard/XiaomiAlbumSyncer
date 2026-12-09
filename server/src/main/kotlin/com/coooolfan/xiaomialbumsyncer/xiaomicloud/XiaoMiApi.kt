@@ -262,8 +262,7 @@ class XiaoMiApi(private val tokenManager: TokenManager) {
 
         val ossUrl = fetchOssUrlJson.at("/data/url").asText()
         if (!ossUrl.startsWith("http")) {
-            // code=0 却缺少合法下载地址属于反常响应，记录原始响应体后抛异常等待重试
-            log.warn("文件: {} id: {} 的 storage 响应缺少合法 data.url: {}", asset.fileName, asset.id, fetchOssUrlJson)
+            log.warn("文件: {} id: {} 的 storage 响应缺少合法 data.url", asset.fileName, asset.id)
             throw IllegalStateException("storage 响应缺少合法的 data.url")
         }
 

@@ -167,7 +167,7 @@ class QrLoginManager(private val accountService: ProviderAccountService) {
         val body = res.body.string()
         val json = runCatching { mapper.readTree(body.removePrefix(JSON_PREFIX)) }.getOrNull()
             ?: run {
-                log.warn("会话 {} 长轮询响应非 JSON: {}", session.id, body.take(200))
+                log.warn("会话 {} 长轮询响应非 JSON", session.id)
                 fail(session, "扫码响应解析失败")
                 return true
             }
@@ -177,7 +177,7 @@ class QrLoginManager(private val accountService: ProviderAccountService) {
 
         if (userId.isNullOrBlank() || passToken.isNullOrBlank()) {
             // 可能是中间状态（如已扫码未确认），继续等待
-            log.debug("会话 {} 长轮询响应缺少凭证字段: {}", session.id, body.take(200))
+            log.debug("会话 {} 长轮询响应缺少凭证字段", session.id)
             return false
         }
 

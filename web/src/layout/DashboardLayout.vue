@@ -44,6 +44,7 @@ watchEffect(
 
 const navItems = computed(() => [
   { label: t('nav.schedule'), to: '/dashboard/schedule', icon: 'pi pi-calendar' },
+  { label: t('nav.logs'), to: '/dashboard/logs', icon: 'pi pi-list' },
   { label: t('nav.settings'), to: '/dashboard/setting', icon: 'pi pi-cog' },
 ])
 

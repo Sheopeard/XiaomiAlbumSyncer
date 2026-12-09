@@ -27,6 +27,12 @@ const routes: RouteRecordRaw[] = [
         component: () => import('../pages/DashboardSchedulePage.vue'),
         meta: { requiresAuth: true, titleKey: 'meta.title.schedule' },
       },
+      {
+        path: 'logs',
+        name: 'dashboard-logs',
+        component: () => import('../pages/DashboardLogsPage.vue'),
+        meta: { requiresAuth: true, titleKey: 'meta.title.logs' },
+      },
     ],
   },
   {

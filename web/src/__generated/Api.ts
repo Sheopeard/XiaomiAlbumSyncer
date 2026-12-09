@@ -4,6 +4,7 @@ import {
     AssetController,
     CrontabController,
     ICloudController,
+    LogController,
     McpTokenController,
     PasskeyController,
     ProviderAccountController,
@@ -22,6 +23,8 @@ export class Api {
 
     readonly icloudController: ICloudController
 
+    readonly logController: LogController
+
     readonly mcpTokenController: McpTokenController
 
     readonly passkeyController: PasskeyController
@@ -39,6 +42,7 @@ export class Api {
         this.assetController = new AssetController(executor);
         this.crontabController = new CrontabController(executor);
         this.icloudController = new ICloudController(executor);
+        this.logController = new LogController(executor);
         this.mcpTokenController = new McpTokenController(executor);
         this.passkeyController = new PasskeyController(executor);
         this.providerAccountController = new ProviderAccountController(executor);

@@ -50,6 +50,7 @@ const messages: typeof zh = {
       auth: 'Sign In / Sign Up',
       settings: 'Settings',
       schedule: 'Schedules',
+      logs: 'Logs',
     },
   },
   appearance: {
@@ -100,6 +101,7 @@ const messages: typeof zh = {
   nav: {
     console: 'Console',
     schedule: 'Schedules',
+    logs: 'Logs',
     settings: 'Settings',
     logout: 'Sign out',
     groups: {
@@ -133,6 +135,29 @@ const messages: typeof zh = {
     heatmap: {
       yearActivity: 'Yearly activity',
     },
+  },
+  logs: {
+    title: 'Logs',
+    search: 'Search logs',
+    level: 'Level',
+    source: 'Source',
+    allLevels: 'All levels',
+    allSources: 'All sources',
+    pause: 'Pause auto-refresh',
+    resume: 'Enable auto-refresh',
+    refresh: 'Refresh logs',
+    copy: 'Copy filtered results',
+    copied: 'Filtered results copied',
+    copyFailed: 'Unable to access the clipboard',
+    live: 'Auto-refresh on',
+    paused: 'Auto-refresh paused',
+    resultCount: 'Showing {count}',
+    moreResults: 'Showing the latest {count} matches',
+    retention: 'Keeps the latest {count} entries from this run',
+    empty: 'No logs yet',
+    noMatches: 'No matching logs',
+    loadFailed: 'Unable to load logs',
+    stackTrace: 'Stack trace',
   },
   schedule: {
     title: 'Scheduled Tasks',

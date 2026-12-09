@@ -2,6 +2,7 @@ export {AlbumsController} from './AlbumsController';
 export {AssetController} from './AssetController';
 export {CrontabController} from './CrontabController';
 export {ICloudController} from './ICloudController';
+export {LogController} from './LogController';
 export {McpTokenController} from './McpTokenController';
 export {PasskeyController} from './PasskeyController';
 export {ProviderAccountController} from './ProviderAccountController';
