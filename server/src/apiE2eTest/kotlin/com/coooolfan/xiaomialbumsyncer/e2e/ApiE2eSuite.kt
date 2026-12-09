@@ -1405,6 +1405,37 @@ class ApiE2eSuite {
         assertFalse(Files.exists(quarantinedFiles.getValue(5056L)))
         assertTrue(Files.isRegularFile(quarantinedFiles.getValue(5053L)))
 
+        // 两个计数均偏低时，仍可下载新文件，但遗漏的云端文件不能被隔离。
+        val newAsset = initialSpecs.last() + mapOf("id" to 5057L, "fileName" to "shot_5057.jpg")
+        mutate("addAssets", mapOf("assets" to listOf(newAsset)))
+        mutate("updateAlbum", mapOf("album" to mapOf(
+            "albumId" to remoteAlbumId, "name" to "Screenshots Mirror E2E",
+            "mediaCount" to 40, "albumFullCount" to 39,
+        )))
+        mutate("setGalleryScans", mapOf("scans" to listOf(mapOf("omitIds" to listOf(5052L)))))
+        val downloadOnlyHistory = execute(purgeHistory)
+        val downloadOnlyDetails = api.json(
+            api.get("/api/crontab/history/$downloadOnlyHistory/details?pageIndex=0&pageSize=10").expect(200)
+        )
+        assertEquals(1, downloadOnlyDetails.path("totalRowCount").asInt())
+        val newDownload = downloadOnlyDetails.path("rows").first()
+        assertTrue(newDownload.path("downloadCompleted").asBoolean(), newDownload.toString())
+        assertEquals("shot_5057.jpg", newDownload.path("asset").path("fileName").asText())
+        assertArrayEquals(mock.mediaBytes, Files.readAllBytes(Path.of(newDownload.path("filePath").asText())))
+        assertTrue(Files.isRegularFile(liveFiles.getValue(5052L)))
+        assertFalse(Files.exists(quarantinedFiles.getValue(5052L)))
+
+        // 计数重新与清单一致后，实际从云端删除的文件恢复正常隔离。
+        mutate("setGalleryScans", mapOf("scans" to emptyList<Any>()))
+        mutate("deleteAssets", mapOf("ids" to listOf(5052L)))
+        mutate("updateAlbum", mapOf("album" to mapOf(
+            "albumId" to remoteAlbumId, "name" to "Screenshots Mirror E2E",
+            "mediaCount" to 52, "albumFullCount" to 52,
+        )))
+        execute(downloadOnlyHistory)
+        assertFalse(Files.exists(liveFiles.getValue(5052L)))
+        assertArrayEquals(mock.mediaBytes, Files.readAllBytes(quarantinedFiles.getValue(5052L)))
+
         api.delete("/api/crontab/$taskId").expect(200)
         mutate("deleteAlbum", emptyMap())
         mock.mutate(mapOf("operations" to listOf(mapOf(

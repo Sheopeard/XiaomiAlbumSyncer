@@ -218,23 +218,39 @@ class AssetService(private val sql: KSqlClient, private val api: XiaoMiApi, priv
 
         val assetIds = mutableSetOf<Long>()
         val albumRemoteKeys = mutableMapOf<Long, Set<String>>()
+        val reconcileAlbums = mutableListOf<Album>()
+        val reconcileSnapshot = mutableMapOf<Long, MirrorAlbumSnapshot>()
         for (album in albums) {
-            val snapshot = before.getValue(album.remoteKey.toLong())
-            if (snapshot.hasCountConflict) {
-                log.info(
-                    "镜像相册 {} 媒体数 {} 与快照计数 {} 不一致，将以媒体数 {} 校验并在隔离前执行二次只读核对",
-                    album.name, snapshot.mediaCount, snapshot.syncInfo.totalImageCount, snapshot.mediaCount
-                )
-            }
-            albumRemoteKeys[album.id] = scanMirrorAlbum(album, snapshot.mediaCount) { assets ->
+            val remoteId = album.remoteKey.toLong()
+            val snapshot = before.getValue(remoteId)
+            val keys = scanMirrorAlbum(album, snapshot.mediaCount) { assets ->
                 media.saveAssets(assets).mapTo(assetIds) { it.id }
             }
+            if (keys.size.toLong() > snapshot.mediaCount) {
+                log.warn(
+                    "镜像相册 {} 扫描到 {} 项，超过媒体数 {}（快照计数 {}），本轮仅下载已列出的资源，跳过隔离、恢复和清理",
+                    album.name, keys.size, snapshot.mediaCount, snapshot.syncInfo.totalImageCount
+                )
+                continue
+            }
+            if (snapshot.hasCountConflict) {
+                log.info(
+                    "镜像相册 {} 扫描项数与媒体数 {} 一致，快照计数为 {}，将在隔离前执行二次只读核对",
+                    album.name, snapshot.mediaCount, snapshot.syncInfo.totalImageCount
+                )
+            }
+            albumRemoteKeys[album.id] = keys
+            reconcileAlbums.add(album)
+            reconcileSnapshot[remoteId] = snapshot
         }
-        check(fetchMirrorSnapshot(crontab.accountId, selectedIds) == before) { "相册内容在扫描期间发生变化，镜像操作已暂停" }
-        return MirrorInventory(assetIds, albumRemoteKeys, albums, before)
+        check(reconcileSnapshot.isEmpty() || fetchMirrorSnapshot(crontab.accountId, reconcileSnapshot.keys) == reconcileSnapshot) {
+            "相册内容在扫描期间发生变化，镜像操作已暂停"
+        }
+        return MirrorInventory(assetIds, albumRemoteKeys, reconcileAlbums, reconcileSnapshot)
     }
 
     fun verifyMirrorInventory(accountId: Long, inventory: MirrorInventory) {
+        if (inventory.albumSnapshot.isEmpty()) return
         val selected = fetchMirrorSnapshot(accountId, inventory.albumSnapshot.keys)
         check(selected == inventory.albumSnapshot) { "相册内容在下载期间发生变化，镜像操作已暂停" }
 
@@ -257,23 +273,20 @@ class AssetService(private val sql: KSqlClient, private val api: XiaoMiApi, priv
 
     private fun scanMirrorAlbum(
         album: Album,
-        expectedCount: Long,
+        minimumCount: Long,
         onPage: (List<Asset>) -> Unit = {},
     ): Set<String> {
         val albumKeys = mutableSetOf<String>()
-        val count = api.fetchAssetsByAlbumId(album, verifyComplete = true, expectedCount = expectedCount) { assets ->
+        val count = api.fetchAssetsByAlbumId(album, verifyComplete = true, expectedCount = minimumCount) { assets ->
             check(assets.all {
                 it.remoteKey.toLongOrNull().let { id -> id != null && id > 0 } && albumKeys.add(it.remoteKey)
             }) {
                 "镜像扫描返回了重复或无效的资产记录"
             }
-            check(albumKeys.size.toLong() <= expectedCount) {
-                "相册 ${album.name} 已扫描 ${albumKeys.size} 项，超过云端计数 $expectedCount，镜像操作已暂停"
-            }
             onPage(assets)
         }
-        check(count == expectedCount && albumKeys.size.toLong() == expectedCount) {
-            "相册 ${album.name} 扫描到 $count 项，云端计数为 $expectedCount，镜像操作已暂停"
+        check(count >= minimumCount && albumKeys.size.toLong() == count) {
+            "相册 ${album.name} 扫描到 $count 项，云端媒体数为 $minimumCount，镜像操作已暂停"
         }
         return albumKeys
     }
@@ -395,6 +408,7 @@ class AssetService(private val sql: KSqlClient, private val api: XiaoMiApi, priv
 
 data class MirrorInventory(
     val assetIds: Set<Long>,
+    // 只有通过计数校验的相册才提供用于判断文件是否已从云端消失的清单。
     val albumRemoteKeys: Map<Long, Set<String>>,
     val albums: List<Album>,
     val albumSnapshot: Map<Long, MirrorAlbumSnapshot>,
