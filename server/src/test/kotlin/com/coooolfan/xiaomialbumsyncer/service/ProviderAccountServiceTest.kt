@@ -7,6 +7,7 @@ import com.coooolfan.xiaomialbumsyncer.icloud.ICloudAccountService
 import com.coooolfan.xiaomialbumsyncer.model.CloudProvider
 import com.coooolfan.xiaomialbumsyncer.model.ProviderAccount
 import com.coooolfan.xiaomialbumsyncer.model.dto.XiaomiAccountInput
+import com.coooolfan.xiaomialbumsyncer.model.dto.XiaomiAccountUpdateInput
 import com.coooolfan.xiaomialbumsyncer.model.dto.readXiaomiDeviceId
 import com.coooolfan.xiaomialbumsyncer.model.dto.readXiaomiPassToken
 import com.coooolfan.xiaomialbumsyncer.xiaomicloud.TokenManager
@@ -62,7 +63,7 @@ class ProviderAccountServiceTest {
 
             controller.update(
                 created.id,
-                XiaomiAccountInput(nickname = "renamed", passToken = "pass-2", userId = "10001")
+                XiaomiAccountUpdateInput(nickname = "renamed", passToken = "pass-2", userId = "10001")
             )
             val afterUpdate = sql.findById(ProviderAccount::class, created.id)!!
             assertEquals("renamed", afterUpdate.nickname)
@@ -78,7 +79,7 @@ class ProviderAccountServiceTest {
             }, SaveMode.INSERT_ONLY).execute().modifiedEntity
             controller.update(
                 legacyAccount.id,
-                XiaomiAccountInput(nickname = "legacy-updated", passToken = "legacy-pass-2", userId = "10002")
+                XiaomiAccountUpdateInput(nickname = "legacy-updated", passToken = "legacy-pass-2", userId = "10002")
             )
             val afterLegacyUpdate = sql.findById(ProviderAccount::class, legacyAccount.id)!!
             assertEquals("legacy-pass-2", readXiaomiPassToken(afterLegacyUpdate.credentials))
