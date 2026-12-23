@@ -196,6 +196,7 @@ class XiaoMiApi(private val tokenManager: TokenManager) {
             val albumId = it.get("albumId")?.asLong() ?: return@mapNotNull null
             AlbumSyncInfo(
                 albumId = albumId,
+                incrementalTag = it.path("incrementalTag").asText(),
                 totalImageCount = it.path("totalImageCount").asLong(),
             )
         }.toList()
@@ -405,6 +406,7 @@ internal fun parseXiaomiAssetNode(jsonNode: JsonNode, album: Album): Asset {
 
 data class AlbumSyncInfo(
     val albumId: Long,
+    val incrementalTag: String,
     val totalImageCount: Long,
 )
 
