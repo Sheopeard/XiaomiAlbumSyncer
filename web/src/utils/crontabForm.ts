@@ -80,6 +80,7 @@ export function createDefaultCronConfig(defaultTz: string): CrontabConfig {
     notify: true,
     quarantineAutoCleanDays: undefined,
     mirrorUseAlbumTree: false,
+    subscribeCloudEvents: false,
   }
 }
 
@@ -88,7 +89,7 @@ export function createEmptyCronForm(defaultTz: string, accountId: number): Local
     name: i18n.global.t('cronform.field.defaultName'),
     description: '',
     enabled: true,
-    syncMode: 'TIMELINE' satisfies CrontabSyncMode,
+    syncMode: 'CURSOR' satisfies CrontabSyncMode,
     accountId,
     config: createDefaultCronConfig(defaultTz),
     albumIds: [],
@@ -122,6 +123,7 @@ export function mapCrontabToForm(item: Crontab, fallbackTz: string): LocalCronFo
       notify: item.config.notify ?? true,
       quarantineAutoCleanDays: item.config.quarantineAutoCleanDays,
       mirrorUseAlbumTree: item.config.mirrorUseAlbumTree ?? false,
+      subscribeCloudEvents: item.config.subscribeCloudEvents ?? false,
     },
     albumIds: [...item.albumIds],
   }

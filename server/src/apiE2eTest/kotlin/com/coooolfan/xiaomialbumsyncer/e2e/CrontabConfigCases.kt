@@ -24,6 +24,7 @@ object CrontabConfigCases {
         "fileTimeWorkers" to 2,
         "downloadAudios" to true,
         "notify" to true,
+        "subscribeCloudEvents" to false,
         "rewriteExifTimeZone" to null,
         "quarantineAutoCleanDays" to null,
         "mirrorUseAlbumTree" to false,
@@ -35,6 +36,7 @@ object CrontabConfigCases {
         Dimension("checkSha1", listOf(Omit, false, true)),
         Dimension("downloadAudios", listOf(Omit, false, true)),
         Dimension("notify", listOf(Omit, false, true)),
+        Dimension("subscribeCloudEvents", listOf(Omit, false, true)),
         Dimension("fetchFromDbSize", listOf(Omit, 3)),
         Dimension("downloaders", listOf(Omit, 4)),
         Dimension("verifiers", listOf(Omit, 5)),
@@ -52,7 +54,7 @@ object CrontabConfigCases {
 
     val declaredFieldNames: Set<String> = fixedValues.keys + dimensions.mapTo(linkedSetOf()) { it.field }
     val optionalFieldNames: Set<String> = setOf(
-        "skipExistingFile", "rewriteFileSystemTime", "checkSha1", "downloadAudios", "notify",
+        "skipExistingFile", "rewriteFileSystemTime", "checkSha1", "downloadAudios", "notify", "subscribeCloudEvents",
         "fetchFromDbSize", "downloaders", "verifiers", "exifProcessors", "fileTimeWorkers",
         "quarantineAutoCleanDays", "mirrorUseAlbumTree",
     )
@@ -60,7 +62,7 @@ object CrontabConfigCases {
     val stringFields: Set<String> = setOf("expression", "timeZone", "targetPath", "rewriteExifTimeZone")
     val booleanFields: Set<String> = setOf(
         "downloadImages", "downloadVideos", "rewriteExifTime",
-        "skipExistingFile", "rewriteFileSystemTime", "checkSha1", "downloadAudios", "notify",
+        "skipExistingFile", "rewriteFileSystemTime", "checkSha1", "downloadAudios", "notify", "subscribeCloudEvents",
         "mirrorUseAlbumTree",
     )
     val intFields: Set<String> = setOf(

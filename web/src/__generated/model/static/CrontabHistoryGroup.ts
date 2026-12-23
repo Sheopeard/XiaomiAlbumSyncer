@@ -28,4 +28,8 @@ export interface CrontabHistoryGroup {
     readonly mirrorPurgedCount?: number | undefined;
     readonly mirrorRestoredCount?: number | undefined;
     readonly mirrorPreviewCount?: number | undefined;
+    /**
+     * 组内未完全处理成功的资产明细数
+     */
+    readonly failedDetailsCount: number;
 }

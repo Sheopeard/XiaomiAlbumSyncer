@@ -10,6 +10,8 @@ import { computed, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { api } from '@/ApiInstance'
 import { displayTargetPath } from '@/utils/crontabForm'
+import { formatErrorMessage } from '@/utils/error'
+import { resolveHistoryRunStatus } from '@/utils/historyStatus'
 
 const { t, locale } = useI18n()
 
@@ -31,7 +33,7 @@ const emit = defineEmits<{
   (e: 'executeExif'): void
   (e: 'executeRewriteFsTime'): void
   (e: 'clearHistory'): void
-  (e: 'viewHistoryDetails', history: CrontabHistory): void
+  (e: 'viewHistoryDetails', history: CrontabHistory, running: boolean): void
   (e: 'refresh'): void
   (e: 'toggleExpand'): void
 }>()
@@ -196,44 +198,62 @@ watch(
   },
 )
 
-function openHistoryGroup(g: CrontabHistoryGroup) {
-  if (g.runCount !== 1) return
-  emit('viewHistoryDetails', {
-    id: g.historyId,
-    startTime: g.startTime,
+function isGroupRunning(g: CrontabHistoryGroup, index: number) {
+  return !g.endTime && props.crontab.running && historyPageIndex.value === 0 && index === 0
+}
+
+function getGroupStatus(g: CrontabHistoryGroup, index: number) {
+  return resolveHistoryRunStatus({
     endTime: g.endTime,
-    fetchedAllAssets: true,
-    isCompleted: g.endTime != null,
+    running: isGroupRunning(g, index),
     detailsCount: g.detailsCount,
+    failedDetailsCount: g.failedDetailsCount,
   })
 }
 
-function runStatus(historyId: number, completed: boolean) {
-  if (completed)
-    return {
-      label: t('schedule.status.completed'),
-      class: 'text-emerald-700 dark:text-emerald-400',
-      dot: 'bg-emerald-500',
-      severity: 'success' as const,
-    }
-  if (props.crontab.running && lastHistory.value?.id === historyId)
-    return {
-      label: t('schedule.status.running'),
-      class: 'text-blue-700 dark:text-blue-400',
-      dot: 'bg-blue-500',
-      severity: 'info' as const,
-    }
-  return {
-    label: t('schedule.status.terminated'),
-    class: 'text-amber-700 dark:text-amber-400',
-    dot: 'bg-amber-500',
-    severity: 'warn' as const,
+function formatGroupCount(g: CrontabHistoryGroup) {
+  if ((g.downloadCount ?? g.detailsCount) < g.detailsCount) return formatHistorySummary(g)
+  if (g.runCount > 1) return t('schedule.row.checks', { n: g.runCount }, g.runCount)
+  if (g.failedDetailsCount > 0 && g.detailsCount > 0) {
+    return t('schedule.row.assetsProgress', {
+      success: Math.max(0, g.detailsCount - g.failedDetailsCount),
+      total: g.detailsCount,
+    })
   }
+  return t('schedule.row.assets', { n: g.detailsCount }, g.detailsCount)
+}
+
+function openHistoryGroup(g: CrontabHistoryGroup, index: number) {
+  if (g.runCount !== 1) return
+  emit(
+    'viewHistoryDetails',
+    {
+      id: g.historyId,
+      startTime: g.startTime,
+      endTime: g.endTime,
+      fetchedAllAssets: true,
+      isCompleted: g.endTime != null,
+      detailsCount: g.detailsCount,
+      failedDetailsCount: g.failedDetailsCount,
+    },
+    isGroupRunning(g, index),
+  )
 }
 
 const lastRunStatus = computed(() => {
   const h = lastHistory.value
-  return h ? runStatus(h.id, h.isCompleted) : null
+  if (!h) return null
+  const status = resolveHistoryRunStatus({
+    endTime: h.endTime,
+    running: props.crontab.running,
+    detailsCount: h.detailsCount,
+    failedDetailsCount: h.failedDetailsCount,
+  })
+  return {
+    label: t(status.labelKey),
+    class: status.textClass,
+    dot: status.dotClass,
+  }
 })
 
 const enabledOptionTags = computed(() => {
@@ -263,6 +283,7 @@ const enabledOptionTags = computed(() => {
   ) {
     tags.push(t('schedule.options.quarantineClean', { n: c.quarantineAutoCleanDays }))
   }
+  if (c.subscribeCloudEvents) tags.push(t('schedule.options.cloudEvents'))
   if (c.skipExistingFile) tags.push(t('schedule.options.skipExisting'))
   if (c.rewriteFileSystemTime) tags.push(t('schedule.options.rewriteFsTime'))
   if (c.checkSha1) tags.push(t('schedule.options.sha1'))
@@ -337,7 +358,7 @@ async function fetchStats() {
     lastFetchTime.value = Date.now()
   } catch (e: unknown) {
     console.debug('Failed to fetch stats', e)
-    const msg = e instanceof Error ? e.message : String(e)
+    const msg = formatErrorMessage(e)
     if (msg.includes('没有正在运行')) {
       stopPolling()
       emit('refresh')
@@ -430,9 +451,16 @@ onUnmounted(() => {
       </button>
 
       <!-- name + description -->
-      <div class="flex min-w-0 flex-1 items-baseline gap-2">
+      <div class="flex min-w-0 flex-1 items-center gap-2">
         <span class="truncate text-[14px] font-medium text-slate-800 dark:text-slate-100">
           {{ crontab.name }}
+        </span>
+        <span
+          v-if="crontab.enabled && crontab.config?.subscribeCloudEvents"
+          class="hidden shrink-0 items-center gap-1 rounded border border-slate-200/90 bg-slate-100/70 px-1.5 py-0.5 text-[11px] font-medium leading-none text-slate-600 dark:border-slate-700/80 dark:bg-slate-800/70 dark:text-slate-300 sm:inline-flex"
+        >
+          <i class="pi pi-cloud text-[10px] text-slate-500 dark:text-slate-400" />
+          {{ t('schedule.options.cloudEvents') }}
         </span>
         <span
           v-if="crontab.description"
@@ -809,7 +837,7 @@ onUnmounted(() => {
             </div>
             <div v-else class="space-y-0.5">
               <button
-                v-for="g in historyGroups"
+                v-for="(g, idx) in historyGroups"
                 :key="g.historyId + '-' + g.runCount"
                 type="button"
                 class="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left transition-colors"
@@ -818,12 +846,12 @@ onUnmounted(() => {
                     ? 'hover:bg-slate-200/60 dark:hover:bg-slate-800/70'
                     : 'cursor-default'
                 "
-                @click="openHistoryGroup(g)"
+                @click="openHistoryGroup(g, idx)"
               >
                 <div class="flex min-w-0 items-center gap-2">
                   <span
                     class="h-1.5 w-1.5 shrink-0 rounded-full"
-                    :class="runStatus(g.historyId, g.endTime != null).dot"
+                    :class="getGroupStatus(g, idx).dotClass"
                   />
                   <span class="truncate text-[13px] text-slate-700 dark:text-slate-200">
                     {{ formatTime(g.startTime) }} → {{ formatTime(g.endTime) }}
@@ -831,15 +859,11 @@ onUnmounted(() => {
                 </div>
                 <div class="flex shrink-0 items-center gap-2">
                   <span class="text-[13px] text-slate-500 dark:text-slate-400">
-                    {{ formatHistorySummary(g) }}
+                    {{ formatGroupCount(g) }}
                   </span>
                   <Tag
-                    :severity="
-                      g.runCount > 1
-                        ? 'secondary'
-                        : runStatus(g.historyId, g.endTime != null).severity
-                    "
-                    :value="runStatus(g.historyId, g.endTime != null).label"
+                    :severity="g.runCount > 1 ? 'secondary' : getGroupStatus(g, idx).severity"
+                    :value="t(getGroupStatus(g, idx).labelKey)"
                     class="!h-6 !px-2 !text-[13px]"
                   />
                 </div>

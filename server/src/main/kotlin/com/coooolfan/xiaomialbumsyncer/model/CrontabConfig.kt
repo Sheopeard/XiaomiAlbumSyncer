@@ -43,6 +43,7 @@ data class CrontabConfig(
 
     val notify: Boolean = true,
 
+    val subscribeCloudEvents: Boolean = false,
     val quarantineAutoCleanDays: Int? = null,
 
     val mirrorUseAlbumTree: Boolean = false,

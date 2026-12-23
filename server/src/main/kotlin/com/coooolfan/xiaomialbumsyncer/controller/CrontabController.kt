@@ -85,7 +85,7 @@ class CrontabController(private val service: CrontabService) {
     @Api
     @Mapping("/{crontabId}", method = [MethodType.PUT])
     fun updateCrontab(@Body input: CrontabUpdateInput, @Path crontabId: Long): @FetchBy("DEFAULT_CRONTAB") Crontab {
-        return service.updateCrontab(input.toEntity { id = crontabId }, DEFAULT_CRONTAB)
+        return service.updateCrontab(crontabId, input, DEFAULT_CRONTAB)
     }
 
     /**
@@ -260,6 +260,7 @@ class CrontabController(private val service: CrontabService) {
                 allScalarFields()
                 isCompleted()
                 detailsCount()
+                failedDetailsCount()
                 timelineSnapshot(false)
             }
         }
@@ -301,6 +302,7 @@ class CrontabController(private val service: CrontabService) {
  * @property endTime 组内最晚的结束时间（进行中为 null）
  * @property runCount 折叠的执行次数，1 表示未折叠的单条记录
  * @property detailsCount 组内资产明细总数
+ * @property failedDetailsCount 组内未完全处理成功的资产明细数
  */
 data class CrontabHistoryGroup(
     val historyId: Long,
@@ -313,6 +315,7 @@ data class CrontabHistoryGroup(
     val mirrorPurgedCount: Long = 0,
     val mirrorRestoredCount: Long = 0,
     val mirrorPreviewCount: Long = 0,
+    val failedDetailsCount: Long = 0,
 )
 
 data class CrontabCurrentStats(

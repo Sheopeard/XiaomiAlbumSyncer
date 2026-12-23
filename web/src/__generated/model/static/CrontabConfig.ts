@@ -18,4 +18,5 @@ export interface CrontabConfig {
     readonly notify: boolean;
     readonly quarantineAutoCleanDays?: number | undefined;
     readonly mirrorUseAlbumTree?: boolean | undefined;
+    readonly subscribeCloudEvents: boolean;
 }

@@ -39,6 +39,7 @@ class CrontabConfigTest {
         assertTrue(config.notify)
         assertNull(config.quarantineAutoCleanDays)
         assertFalse(config.mirrorUseAlbumTree)
+        assertFalse(config.subscribeCloudEvents)
     }
 
     @Test
@@ -53,6 +54,7 @@ class CrontabConfigTest {
         assertTrue(config.notify)
         assertNull(config.quarantineAutoCleanDays)
         assertFalse(config.mirrorUseAlbumTree)
+        assertFalse(config.subscribeCloudEvents)
     }
 
     @Test
@@ -77,6 +79,7 @@ class CrontabConfigTest {
             notify = false,
             quarantineAutoCleanDays = 30,
             mirrorUseAlbumTree = true,
+            subscribeCloudEvents = true,
         )
 
         val restored = mapper.readValue<CrontabConfig>(mapper.writeValueAsString(config))
@@ -84,6 +87,7 @@ class CrontabConfigTest {
         assertEquals(config, restored)
         assertFalse(restored.downloadAudios)
         assertFalse(restored.notify)
+        assertTrue(restored.subscribeCloudEvents)
         assertEquals(30, restored.quarantineAutoCleanDays)
         assertTrue(restored.mirrorUseAlbumTree)
     }
