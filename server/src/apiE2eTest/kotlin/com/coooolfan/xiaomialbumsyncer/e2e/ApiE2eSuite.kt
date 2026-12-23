@@ -213,8 +213,6 @@ class ApiE2eSuite {
 
         api.delete("/api/crontab/$crontabId").expect(200)
 
-        executeMirrorWorkflow(api, mock, workDir, accountId, config)
-
         executeCursorSyncWorkflow(
             api = api,
             mock = mock,
@@ -262,6 +260,9 @@ class ApiE2eSuite {
             cameraAlbumId = cameraAlbumId,
             baseConfig = config,
         )
+
+        // Mirror fixtures advance the account-wide cursor used by the incremental and push scenarios.
+        executeMirrorWorkflow(api, mock, workDir, accountId, config)
 
         val icloudAccountId = executeICloudWorkflow(api, mock, workDir, config)
         api.delete("/api/account/$accountId").expect(200)
